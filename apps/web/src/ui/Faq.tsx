@@ -1,37 +1,68 @@
-/**
- * The questions people actually ask.
- *
- * This lives in its own component because it is needed in two places: inside the landing page for
- * someone who has not connected yet, and on /faq for everyone else. It used to exist only inside the
- * landing page, which meant that the moment you connected a wallet with a cat in it the FAQ became
- * unreachable, which is exactly when people start having questions.
- */
+/** Shared by the public home page and /faq for players who are already connected. */
 export function Faq() {
   return (
     <section className="faq" id="faq" aria-label="Questions">
       <h2>Questions people ask</h2>
-      <details><summary>How often do I have to feed it?</summary><p>Every feed fills the bowl and restarts the clock. The bowl empties over 24 hours, then the cat is hungry, and 48 hours after its last meal it dies. Feed it every two days and it lives; every day and it thrives.</p></details>
-      <details><summary>What happens when it dies?</summary><p>It becomes a ghost over a little grave, in the app and in your wallet's picture. Reviving costs 1,000 MON and brings every meter back to 60. The death stays on its record forever.</p></details>
-      <details><summary>Do washing, playing and sleeping matter?</summary><p>Each one fills its meter and is due again 24 hours later, same rhythm as feeding. They don't keep it alive, they keep it happy. Happy cats score higher, and the top 100 cats each week wear the crown, on the site and on the NFT. Ties at the 100th place extend the list.</p></details>
-      <details><summary>Why does my wallet still show it alive (or hungry)?</summary><p>Wallets cache pictures and refresh when you open the NFT or pull to refresh. Marketplaces update within minutes of any action. The app is always live.</p></details>
-      <details><summary>Where does the MON go?</summary><p>80% of every interaction buys $EMO and burns it on the spot. The 0.d that selects an action on direct transfers goes to the giveaway treasury.</p></details>
-      <details><summary>Can I use it without this site?</summary>
-        <p>Yes. Send MON straight to the contract from the wallet that holds your cats. The whole number is how many cats, the decimal is the action:</p>
-        <table className="faq-table"><tbody>
-          <tr><td><b>N.0</b></td><td>feeds N cats, hungriest first</td></tr>
-          <tr><td><b>N.1</b></td><td>plays with N cats, most bored first</td></tr>
-          <tr><td><b>N.2</b></td><td>washes N cats, dirtiest first</td></tr>
-          <tr><td><b>N.3</b></td><td>puts N cats to sleep, most tired first</td></tr>
-          <tr><td><b>N.4</b></td><td>cleans up N poops</td></tr>
-          <tr><td><b>1000.0</b></td><td>revives your longest-dead cat</td></tr>
-        </tbody></table>
-        <p>Anything else reverts and you keep your MON. Every function is also on the verified contract, so a block explorer works as a full interface. The site itself is pinned to IPFS with its hash stored in the contract.</p>
+      <details>
+        <summary>Which pets are free?</summary>
+        <p>On the <a href="/adopt">adoption page</a>, you can mint one of each free pet per wallet. Minting, care and revival cost only network gas, paid in MON. The original cat came by airdrop or <a href="/claim">claim list</a>. Feeding, washing, playing, putting a cat to bed and cleaning up each cost 1 MON plus gas.</p>
+        <p>Petting and waking any pet cost only gas. Naming or renaming any pet is optional and costs 10 MON plus gas. Items and Fight Club stakes are separate.</p>
       </details>
-      <details><summary>I have ten cats. Do I tap forty times?</summary><p>No. Cats show as tabs, and "Feed all" or "Full care" does the whole household in one transaction. Direct transfers batch the same way: 10.0 feeds all ten.</p></details>
-      <details><summary>What are Items?</summary><p>Costumes, room themes and tools from the <a href="/shop">item shop</a>, a second contract that can only ever add items and never change one. Each item says how many exist, what it costs and who can claim it. The first, the witch outfit, is free for anyone with a living, named cat: one per cat, 200 in all. One copy dresses every cat in your wallet; sell it and they undress by themselves. Items are normal NFTs you can trade.</p></details>
-      <details><summary>What moves with the NFT if I sell it?</summary><p>Everything. Meters, name, streak, score, crown and the whole record of feeds, pets and deaths belong to the cat, not the wallet.</p></details>
-      <details><summary>Petting works but feeding says "missing or invalid parameters"?</summary><p>Monad keeps <b>10 MON in reserve</b> on every account. A normal wallet may dip below it once in a while for a single transaction, but a MetaMask <b>smart account</b> (the "switch to smart account" upgrade) never can, so a 1 MON feed from a wallet holding 10.5 MON is refused while a gas-only pet goes through. Keep more than 10 MON plus what you spend in that wallet, or switch the account back to a regular one in MetaMask's account settings.</p></details>
-      <details><summary>Which wallets work on a phone?</summary><p>Any wallet with a built-in browser. Open <b>emogotchi.emonad.lol</b> inside MetaMask, Rabby, SafePal, Trust or your wallet of choice, rather than in Safari or Chrome, and the site will see it. A wallet app on its own cannot reach a page open in a different browser.</p></details>
+      <details>
+        <summary>How often do I feed my pet?</summary>
+        <p>Feed it daily. A new pet’s clock starts with its first care action or seven days after minting, whichever comes first. Petting alone doesn’t start the clock.</p>
+        <p>A full bowl empties in 24 hours. If it stays empty for another 24 hours, your pet dies. Washing, playing and sleeping help its mood but don’t refill the bowl.</p>
+      </details>
+      <details>
+        <summary>What happens when it dies?</summary>
+        <p>Your pet becomes a ghost. You can leave it that way or revive it at any time. Revival costs <b>1,000 MON plus gas for the original cat</b> and <b>gas only for free-mint pets</b>. The death stays on the pet’s record.</p>
+        <p>Feed your pet after revival. All four meters return to 60, so you have 38 hours and 24 minutes to feed it again. A full meal resets the clock to 48 hours.</p>
+      </details>
+      <details>
+        <summary>How does my pet earn a crown?</summary>
+        <p>Take care of food, cleanliness, fun and energy. After a week of care history, your pet can compete for one of 100 crowns in its collection. See the current <a href="/leaderboard">rankings</a>.</p>
+      </details>
+      <details>
+        <summary>Why does the picture in my wallet look different?</summary>
+        <p>Wallets and marketplaces can show an older picture. Open the pet here to check its current meters and mood before relying on an image.</p>
+      </details>
+      <details>
+        <summary>Where does the MON go?</summary>
+        <p>The contracts set aside 80% of paid cat care, naming fees and paid item sales to buy and burn EMO. For cat revival, half of the fee goes into that queue. The burn happens in a separate transaction. Network gas goes toward processing transactions.</p>
+      </details>
+      <details>
+        <summary>Can I care for cats without this site?</summary>
+        <p>The original cat contract accepts MON directly from the wallet that owns the cats. The whole number N selects how many eligible cats to care for, up to 200. The decimal selects the action.</p>
+        <table className="faq-table"><tbody>
+          <tr><th scope="row">N.0</th><td>Feed N cats, hungriest first</td></tr>
+          <tr><th scope="row">N.1</th><td>Play with N cats, most bored first</td></tr>
+          <tr><th scope="row">N.2</th><td>Wash N cats, dirtiest first</td></tr>
+          <tr><th scope="row">N.3</th><td>Put N cats to sleep, most tired first</td></tr>
+          <tr><th scope="row">N.4</th><td>Clean up N poops</td></tr>
+          <tr><th scope="row">1000.0</th><td>Revive the cat that has been dead longest</td></tr>
+        </tbody></table>
+        <p>Only the original cat contract uses these amounts. If too few cats qualify, the transaction reverts and can still cost gas.</p>
+      </details>
+      <details>
+        <summary>Can I care for several pets at once?</summary>
+        <p>Use the All tab to feed, wash or play with eligible pets together. Check the total on each button. Only cats add a care fee, and network gas still applies.</p>
+      </details>
+      <details>
+        <summary>What can my pet wear?</summary>
+        <p>The <a href="/shop">item shop</a> has outfits, hair, rooms and toys. Check each item’s price, supply and claim rules. One copy can dress multiple pets in your wallet. If you sell your last copy, they take it off.</p>
+      </details>
+      <details>
+        <summary>What moves with the NFT if I sell it?</summary>
+        <p>The pet keeps its meters, name, streak, score, crown and history of care, deaths and revivals. Shop items belong to the wallet separately.</p>
+      </details>
+      <details>
+        <summary>Why can I pet my cat but not feed it?</summary>
+        <p>Petting costs only gas. Feeding sends 1 MON as well. A smart account can have a 10 MON reserve that limits what it can send. Check the active network, available balance and gas estimate in your wallet.</p>
+      </details>
+      <details>
+        <summary>How do I play on my phone?</summary>
+        <p>Choose Connect wallet and use a supported passkey, a wallet app’s browser or WalletConnect if offered. Come back with the same account to see your pets.</p>
+      </details>
     </section>
   );
 }

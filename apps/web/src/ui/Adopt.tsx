@@ -1,5 +1,5 @@
 /**
- * /adopt ("Get a pet" in the nav, 2026-09-28): the three pets side by side, the free ones first (operator: "so the
+ * /adopt (Get a pet) shows the available collections, the free ones first (operator: "so the
  * first thing people see is the free pets"), each live in its own room with its own button. It replaced three nav tabs
  * (Cat, inversebrah, Tung Tung Tung); their pages stay at /claim, /mint and /tung, each with its own link card, and
  * every card here links to its pet's page.
@@ -9,6 +9,7 @@
  * a listing's picture can lag a starved cat's real state).
  */
 import { useEffect, useRef, useState } from 'react';
+import { ReadIssue } from './ReadIssue';
 import { Header } from './Header';
 import { SiteFooter } from './SiteFooter';
 import { ConnectModal } from './ConnectModal';
@@ -18,7 +19,7 @@ import type { Director } from '../scene/director';
 import { chainCfg } from '../game/chain';
 import { PETS, hasPet } from '../pets';
 import type { Collection } from '@emo-pets/chain';
-import { MintButton, noteFor, useMintPet, useMintWallet, type MintPet, type MintWallet } from './Mint';
+import { MintButton, useMintPet, useMintWallet, type MintPet, type MintWallet } from './Mint';
 import { SHOW_COUNTDOWN_UNDER, fmtLeft, useClaim, type ClaimState } from './Claim';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -96,6 +97,7 @@ function CatAction({ c, w }: { c: ClaimState; w: MintWallet }) {
   const { status, error } = c;
   const btn = (label: string, onClick?: () => void, disabled = false) => <button className="btn btn-pink btn-lg mint-btn" onClick={onClick} disabled={disabled}>{label}</button>;
   switch (status) {
+    case 'error': return <ReadIssue retry={c.retry}>Couldn’t check the claim list.</ReadIssue>;
     case 'connect': return <>{btn(w.wallet.status === 'connecting' ? 'Connecting…' : 'Check my wallet', () => w.setModal(true), w.wallet.status === 'connecting')}</>;
     case 'loading': case 'checking': return <>{btn('Checking…', undefined, true)}</>;
     case 'open': case 'sending': return <>
@@ -103,7 +105,7 @@ function CatAction({ c, w }: { c: ClaimState; w: MintWallet }) {
       {btn(status === 'sending' ? (w.wallet.kind === 'passkey' ? 'Claiming…' : 'Claiming… confirm in your wallet') : 'Claim my cat', () => void c.claim(), status === 'sending')}
       {error && <p className="fine mint-error">{error}</p>}
     </>;
-    case 'done': return <a className="btn btn-pink btn-lg mint-btn" href="/">Emogotchi #{c.catId} is yours → take care of it</a>;
+    case 'done': return <a className="btn btn-pink btn-lg mint-btn" href="/">Emogotchi{c.catId ? ' #' + c.catId : ''} is yours → take care of it</a>;
     case 'claimed': return <a className="btn btn-pink btn-lg mint-btn" href="/">You claimed yours → go see it</a>;
     case 'not-listed': return <p className="adopt-verdict">This wallet is not on the list.</p>;
     case 'gone': return <p className="adopt-verdict">Every cat on the list has been claimed.</p>;
@@ -135,51 +137,54 @@ export function Adopt() {
   const cat = useClaim(w.wallet, w.connected, w.wrongChain);
   const { wallet, modal, setModal, doInjected, doWalletConnect, doDisconnect, setWallet } = w;
   const mintState = (pet: MintPet) => pet === 'frok' ? frok : pet === 'r3tards' && r3 ? r3 : pet === 'emonad' && eg ? eg : pet === 'sahur' || !thicc ? sahur : thicc;
-  const mintCard = (pet: MintPet) => ({ action: <MintButton pet={pet} m={mintState(pet)} w={w} />, note: noteFor(mintState(pet)) });
+  const mintCard = (pet: MintPet) => {
+    const m = mintState(pet);
+    return {
+      action: <MintButton pet={pet} m={m} w={w} />,
+      note: m.error ? <span className="mint-error" role="alert">{m.error}</span>
+        : m.minted !== null ? m.minted.toLocaleString() + ' minted' : 'One mint per wallet',
+    };
+  };
   const four = __THICCUMS__ && hasPet('thiccums');
   const five = __R3TARDS__ && hasPet('r3tards');
   const six = __EMONAD__ && hasPet('emonad');
-  const free: Fact[] = [{ icon: 'heart', text: 'Free to mint, one per wallet' }, { icon: 'coin', text: 'Every care free: gas only' }, { icon: 'flame', text: 'Naming is 10 MON; 80% burns EMO' }];
+  const free: Fact[] = [
+    { icon: 'heart', text: 'Care and revival cost gas only' },
+    { icon: 'coin', text: 'Optional name · 10 MON + gas' },
+  ];
   return (
     <div className="page view-adopt">
       <Header wallet={wallet} onConnect={() => setModal(true)} onDisconnect={doDisconnect} compact />
       <main className="adopt">
         <section className="adopt-head">
-          <p className="eyebrow"><Icon name="heart" size={14} /> Adopt</p>
-          <h1>Get a pet.<br /><span className="grad">{__EMONAD__ && six ? 'Five of them are free.' : __R3TARDS__ && five ? 'Four of them are free.' : __THICCUMS__ && four ? 'Three of them are free.' : 'Two of them are free.'}</span></h1>
-          {__EMONAD__ && six
-            ? <p className="lede">Six pets live on Monad, everything about them on chain, their pictures included. Emonad, inversebrah, Tung Tung Tung Sahur, Thiccums and the r3tard are free to mint, one of each per wallet. The cat came by airdrop, and the claim is open to the list.</p>
-            : __R3TARDS__ && five
-            ? <p className="lede">Five pets live on Monad, everything about them on chain, their pictures included. inversebrah, Tung Tung Tung Sahur, Thiccums and the r3tard are free to mint, one of each per wallet. The cat came by airdrop, and the claim is open to the list.</p>
-            : __THICCUMS__ && four
-            ? <p className="lede">Four pets live on Monad, everything about them on chain, their pictures included. inversebrah, Tung Tung Tung Sahur and Thiccums are free to mint, one of each per wallet. The cat came by airdrop, and the claim is open to the list.</p>
-            : <p className="lede">Three pets live on Monad, everything about them on chain, their pictures included. inversebrah and Tung Tung Tung Sahur are free to mint, one of each per wallet. The cat came by airdrop, and the claim is open to the list.</p>}
+          <h1>Pick <span className="grad">your pet.</span></h1>
+          <p className="lede">Mint one of each free pet per wallet. You only pay network gas. The original cat has a <a href="/claim">separate claim list</a> and paid care.</p>
         </section>
         <section className="adopt-grid" aria-label="The pets">
           {/* Emonad first (the operator's order, 2026-10-05) */}
           {__EMONAD__ && six ? <Card pet="emonad" title="Emonadgotchi" sub="The $EMO mascot · free" start={200} night room="emoroom" reel={setDEg}
-            body="Emonad, the face of $EMO, as a pet. No stunt: he just needs looking after. Every item in the shop fits him, and crowned it all goes gold."
+            body="At home in a dark bedroom with a guitar. Earn a crown and his whole outfit turns gold."
             facts={free} {...mintCard('emonad')} more={{ href: '/emonadgotchi', label: 'Everything about Emonad' }} /> : null}
           <Card pet="frok" title="inversebrah" sub="The frok · free" start={600} night reel={setDFrok}
-            body="A frok with four stunts of his own: screenshot, slap, squeeze, set on fire. Each one counts on his record, for ever."
+            body="Screenshot, slap, squeeze or set him on fire. This frok keeps a tally of all four stunts."
             facts={free} {...mintCard('frok')} more={{ href: '/mint', label: 'Everything about inversebrah' }} />
           <Card pet="sahur" title={PETS.sahur.fullBrand} sub="The Sahur · free" start={2400} night={false} room="backrooms" reel={setDSahur}
-            body="The number-one AI-made character, as a pet. His one stunt, tung tung tung, knocks the room and counts on chain."
+            body="Three knocks shake the Backrooms. Every tung tung tung goes on his record."
             facts={free} {...mintCard('sahur')} more={{ href: '/tung', label: 'Everything about Tung Tung Tung' }} />
           {__THICCUMS__ && four ? <Card pet="thiccums" title="Thiccums" sub="The seal · free" start={3300} night={false} reel={setDThicc}
-            body="Thiccums the Seal, the $THICCUMS mascot, as a pet. His one stunt, the butt bounce, counts on chain."
+            body="The seal with the signature butt bounce. Every bounce counts on chain."
             facts={free} {...mintCard('thiccums')} more={{ href: '/thiccums', label: 'Everything about Thiccums' }} /> : null}
           {__R3TARDS__ && five ? <Card pet="r3tards" title="r3tardgotchi" sub="The r3tard · free" start={3800} night={false} reel={setDR3}
-            body="The r3tards face on a stick figure body, as a pet. No stunt: he just needs feeding. His own crown and leaderboard."
+            body="All face, stick legs. Give him a ball of yarn and a shot at his own leaderboard."
             facts={free} {...mintCard('r3tards')} more={{ href: '/r3tardgotchi', label: 'Everything about the r3tard' }} /> : null}
           <Card pet="cat" title="Emogotchi" sub="The cat · claim" start={4200} night={false} reel={() => {}}
-            body="The first pet: 82,000 cats, airdropped to Monad. Every feed, wash, play and nap costs 1 MON, and 80% of it buys EMO and burns it."
-            facts={[{ icon: 'heart', text: 'Claim if your wallet is on the list' }, { icon: 'flame', text: 'Every care is 1 MON; 80% burns EMO' }, { icon: 'coin', text: 'Its own crown and leaderboard' }]}
-            action={<CatAction c={cat} w={w} />} note={catNote(cat)} more={{ href: '/claim', label: 'The claim, and check any wallet' }} />
+            body="The original Emogotchi. Check whether your wallet can claim a cat from the list."
+            facts={[{ icon: 'heart', text: 'Each care action · 1 MON + gas' }, { icon: 'grave', text: 'Optional revival · 1,000 MON + gas' }, { icon: 'coin', text: 'Optional name · 10 MON + gas' }]}
+            action={<CatAction c={cat} w={w} />} note={catNote(cat)} more={{ href: '/claim', label: 'Check any wallet' }} />
         </section>
-        <section className="claim-rules adopt-rules" aria-label="All three">
+        <section className="claim-rules adopt-rules" aria-label="Care for all pets">
           <span><Icon name="heart" size={20} /> Four meters, a poop every meal, naps and a crown for the best kept</span>
-          <span><Icon name="grave" size={20} /> Only hunger kills: two days without food</span>
+          <span><Icon name="grave" size={20} /> Feed daily. A full meal gives you 48 hours to feed again.</span>
           <span><Icon name="coin" size={20} /> Every item in the shop fits every pet</span>
         </section>
       </main>

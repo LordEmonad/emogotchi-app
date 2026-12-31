@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Pet, type AnyDrawing, type PetRig } from '../pet/Pet';
 import { Director } from './director';
+import { watchVisits } from './visits';
 import { PROPS, type PropName } from './props';
 import { CAT_PAD, petBox, WORLD } from './world';
 import type { SceneName } from './Scenery';
@@ -16,6 +17,7 @@ type Props = {
   onDirector: (d: Director | null) => void;
   /** Called when the cat is petted (the animation runs regardless). */
   onPet?: () => void;
+  visitKey?: string;
   night: boolean;
   /** Icon to show in a thought bubble over the cat's head, or null. */
   thought: PropName | null;
@@ -33,7 +35,7 @@ type Props = {
 };
 
 /** The room: a fixed world box scaled to the container. Props are placed imperatively by the director. */
-export function Stage({ onDirector, night, thought, thoughtSide = 1, scene = null, character = 'cat', lite = false, quiet = false, onPet: onPetCb, children }: Props) {
+export function Stage({ onDirector, night, thought, thoughtSide = 1, scene = null, character = 'cat', lite = false, quiet = false, onPet: onPetCb, visitKey, children }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLDivElement>(null);
   const front = useRef<HTMLDivElement>(null);
@@ -69,12 +71,24 @@ export function Stage({ onDirector, night, thought, thoughtSide = 1, scene = nul
   useEffect(() => { if (director.current) director.current.muted = quiet; }, [quiet]);
   useMusic(quiet || !rig ? null : { place: 'room', who: character, scene, asleep: mood.asleep, dead: mood.dead });
 
+  const visits = useRef<ReturnType<typeof watchVisits> | null>(null);
+  useEffect(() => {
+    const d = director.current;
+    if (!visitKey || !d) return;
+    const session = watchVisits(visitKey, (side, long, usual) => d.welcomeBack(side, long, usual));
+    d.onRoomCare = session.caredFor;
+    visits.current = session;
+    return () => { d.onRoomCare = undefined; session.dispose(); visits.current = null; };
+  }, [visitKey, rig]);
+
   const onPet = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = director.current; if (!d) return;
     const r = e.currentTarget.getBoundingClientRect();
     if (d.isActing || d.getState().dead) return;   // a tap while it potters about still counts: the nuzzle follows
+    const side = e.clientX - r.left < r.width / 2 ? -1 : 1;
+    visits.current?.touch(side);
     onPetCb?.();
-    d.pet(e.clientX - r.left < r.width / 2 ? -1 : 1, { quick: true }).catch(() => {});   // a tap is always the quick nuzzle, never kapparot
+    d.pet(side, { quick: true }).catch(() => {});   // a tap is always the quick nuzzle, never kapparot
   };
 
   return (

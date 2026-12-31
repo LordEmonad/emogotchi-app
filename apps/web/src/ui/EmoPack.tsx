@@ -11,7 +11,9 @@
  * operator has not decided (the terms below are the ones decided on 2026-10-03).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Address, CatView, ClaimCheck, ItemView } from '@emo-pets/chain';
+import type { Address, CatView, ClaimCheck } from '@emo-pets/chain';
+import { useCatalogue } from './useCatalogue';
+import { ReadIssue } from './ReadIssue';
 import { ChainClient, CLAIM_REASON } from '@emo-pets/chain';
 import { Header } from './Header';
 import { SiteFooter } from './SiteFooter';
@@ -60,14 +62,7 @@ export function EmoPack() {
   useEffect(() => { chainClient?.setSigner(connected && wallet.address ? { provider: getProvider() as never, address: wallet.address as Address } : null); }, [connected, wallet.address]);
 
   // ---- live once the shop holds both editions at 18-31 under their names
-  const [catalogue, setCatalogue] = useState<ItemView[] | null>(null);
-  const loadCatalogue = () => { void chainClient?.items().then(setCatalogue).catch(() => {}); };
-  useEffect(() => {
-    if (!chainClient || !chainCfg?.items) return;
-    loadCatalogue();
-    const id = setInterval(loadCatalogue, 30_000);
-    return () => clearInterval(id);
-  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const { catalogue, loadCatalogue, failed, pendingLabel } = useCatalogue();
   const live = useMemo(() => { const names = new Map((catalogue ?? []).map((it) => [it.id, it.name])); return packCreated(names, EMO_PACK) && packCreated(names, EMO_HOLDERS_PACK); }, [catalogue]);
 
   // ---- what the wallet has: its pets (the paid edition's gate asks for one) and its items; whether it can get each one
@@ -134,7 +129,7 @@ export function EmoPack() {
     } finally { setSending(null); setClaimingAll(false); after(); }
   };
   const paidLabel = (it: EmoItem) => {
-    if (!live) return { text: 'Coming soon', can: false };
+    if (!live) return { text: pendingLabel, can: false };
     if (!connected) return { text: `Buy · ${EMO_PRICE} MON`, can: true };
     if (pets === null) return { text: 'Looking in your wallet…', can: false };
     if (!pets.length) return { text: 'Needs a pet', can: false };
@@ -143,7 +138,7 @@ export function EmoPack() {
     return c.ok ? { text: `Buy · ${EMO_PRICE} MON`, can: true } : { text: CLAIM_REASON[c.reason] || 'Not now', can: false };
   };
   const holderLabel = (it: EmoItem) => {
-    if (!live) return { text: 'Coming soon', can: false };
+    if (!live) return { text: pendingLabel, can: false };
     if (!connected) return { text: 'Claim free', can: true };
     const c = checks[it.holderId];
     if (!c) return { text: 'Checking…', can: false };
@@ -198,8 +193,9 @@ export function EmoPack() {
         {/* ---- hero ---- */}
         <section className="pack-hero">
           <div className="pack-hero-copy">
-            <span className="pack-eyebrow">New pack <b>{live ? 'Live' : 'Coming soon'}</b></span>
+            <span className="pack-eyebrow">Pack status <b>{live ? 'Live' : pendingLabel}</b></span>
             <h1>The emo pack</h1>
+            {failed && <ReadIssue retry={loadCatalogue}>Couldn’t check pack availability.</ReadIssue>}
             <p className="pack-lead">Seven items for every pet: a beanie, the fit, wristbands, lip piercings, an emo bedroom, a guitar and a flip phone. Each one is drawn into your pet and plays out in its room. If you hold $EMO, the whole pack is free.</p>
             <div className="pack-facts">
               <div className="pack-fact"><strong>Free</strong><span>holding {EMO_HOLD.toLocaleString()} $EMO</span></div>
@@ -271,7 +267,7 @@ export function EmoPack() {
                   <li>For anyone holding a pet.</li>
                   <li>As many as you like. Send them, trade them.</li>
                 </ul>
-                {live ? <a className="btn btn-sm btn-ghost" href="#pack-items">Buy below</a> : <span className="btn btn-sm btn-ghost is-off">Coming soon</span>}
+                {live ? <a className="btn btn-sm btn-ghost" href="#pack-items">Buy below</a> : <span className="btn btn-sm btn-ghost is-off">{pendingLabel}</span>}
               </div>
             </article>
             <article className="emo-ed holder">
@@ -283,7 +279,7 @@ export function EmoPack() {
                   <li>One of each, the whole set.</li>
                   <li><b>Soulbound</b>: it stays in your wallet for good.</li>
                 </ul>
-                {!live ? <span className="btn btn-sm btn-pink is-off">Coming soon</span>
+                {!live ? <span className="btn btn-sm btn-pink is-off">{pendingLabel}</span>
                   : !connected ? <button className="btn btn-sm btn-pink" onClick={() => setModal(true)}>Connect to claim</button>
                     : holderReady > 0 ? <button className="btn btn-sm btn-pink" disabled={claimingAll || sending !== null} onClick={() => void claimAll()}>{claimingAll ? 'Confirm each in your wallet…' : `Claim ${holderReady === EMO_ITEMS.length ? 'all seven' : `the ${holderReady} left`} free`}</button>
                       : holderNeedsEmo ? <span className="btn btn-sm btn-ghost is-off">Hold {EMO_HOLD.toLocaleString()} $EMO to claim</span>
@@ -400,7 +396,7 @@ export function EmoPack() {
           <details><summary>Can I just buy it?</summary><p>Yes. {EMO_PRICE} MON an item, for any wallet holding a pet, as many as you like. The paid edition can be sent and traded, and 80% of what you pay buys EMO and burns it.</p></details>
           <details><summary>Which pets can wear it?</summary><p>Every pet: Emogotchi cats, inversebrahs, Tung Tung Tung Sahurs, Thiccums and r3tards, and any pet that comes later. One copy dresses every pet in your wallet.</p></details>
           <details><summary>Does it go with my other items?</summary><p>The beanie is a head piece, so it replaces a kippah or a keffiyeh. The fit is an outfit, so it replaces your pet’s other outfit while it is on. The wristbands and the lip piercings go with anything. The bedroom is a room. The guitar and the selfie change what Play and Pet do.</p></details>
-          <details><summary>When can I get it?</summary><p>{live ? 'Now, here and in the shop.' : 'Soon. It will appear here and in the shop the moment it exists on chain.'}</p></details>
+          <details><summary>When can I get it?</summary><p>{live ? 'Now, here and in the shop.' : pendingLabel}</p></details>
         </section>
       </main>
       <SiteFooter />

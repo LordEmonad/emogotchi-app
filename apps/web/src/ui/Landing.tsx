@@ -3,173 +3,98 @@ import { Icon } from './Icon';
 import { Faq } from './Faq';
 import { SiteFooter } from './SiteFooter';
 import { BurnBar } from './BurnBar';
-
-import { chainCfg } from '../game/chain';
 import { loadDrawing, prefetchDrawings, type Character } from '../pet/Pet';
-import { PETS, hasPet } from '../pets';
+import { PETS, PET_ORDER, collectionOf, galleryHref, hasPet } from '../pets';
+import { passkeyEnabled, passkeySupport } from '../passkey/support';
 import { fightClient, mon } from '../fight/chain';
+import './landing.css';
 
 type Props = {
   stage: ReactNode;
   onConnect: () => void;
   connecting: boolean;
   claimHref?: string | null;
-  /** which pet the hero is showing, and how to switch it: the page's job is to say "there are two of these" */
-  character?: Character;
-  onCharacter?: (c: Character) => void;
+  character: Character;
+  onCharacter: (c: Character) => void;
 };
 
-/**
- * The home page. It used to be about a cat, because for the first three days there was only a cat. There are now
- * three pets, an item shop, an on-chain art contract and a way in with no wallet at all, so the page leads with the
- * world rather than with one animal — and the hero itself switches between the pets, which says "there are
- * three" faster than a sentence can.
- */
-export function Landing({ stage, onConnect, connecting, claimHref = null, character = 'cat', onCharacter }: Props) {
-  const HERO: { c: Character; label: string }[] = [{ c: 'cat', label: 'Emogotchi' }, { c: 'frog', label: 'Inversegotchi' }, { c: 'sahur', label: 'Sahuragotchi' }, ...(__THICCUMS__ && hasPet('thiccums') ? [{ c: 'thiccums' as const, label: 'Thiccumsgotchi' }] : []), ...(__R3TARDS__ && hasPet('r3tards') ? [{ c: 'r3tards' as const, label: 'r3tardgotchi' }] : []), ...(__EMONAD__ && hasPet('emonad') ? [{ c: 'emonad' as const, label: 'Emonadgotchi' }] : [])];
-  // the hero's other pets, fetched while the page is idle, so a tap on the switch never shows an empty room
-  useEffect(() => { prefetchDrawings(HERO.map((h) => h.c)); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+// The original demo pets can be previewed even in a build without a chain.
+const choices = PET_ORDER.filter(c => c === 'cat' || c === 'frok' || c === 'sahur' || hasPet(c)).map(c => PETS[c]);
+
+export function Landing({ stage, onConnect, connecting, claimHref, character, onCharacter }: Props) {
+  const pet = PETS[collectionOf(character)];
+  const detail = pet.mint ?? claimHref;
+  useEffect(() => { prefetchDrawings(choices.map(p => p.character)); }, []);
+
   return (
-    <main className="landing">
-      <section className="hero">
-        <div className="hero-copy">
-          <p className="eyebrow"><Icon name="heart" size={14} /> Pets that live in your wallet</p>
-          <h1>Feed it. Wash it.<br /><span className="grad">Burn EMO.</span></h1>
-          <p className="lede">
-            {__EMONAD__ && hasPet('emonad') ? 'Six' : __R3TARDS__ && hasPet('r3tards') ? 'Five' : __THICCUMS__ && hasPet('thiccums') ? 'Four' : 'Three'} pets on Monad, kept alive on chain. Everything about them lives in the contract, including the
-            picture in your wallet. Care for a cat and 80% of every interaction buys EMO and burns it. Forget
-            any of them for long enough and it dies, permanently.
-          </p>
-          {/* One action (2026-10-02; it was five buttons, with only two of the five pets among them): a newcomer
-              gets a pet. Connecting is the header's button; the claim list and every mint page are one step on. */}
+    <main className="landing home">
+      <section className="home-intro">
+        <div className="home-copy">
+          <p className="home-kicker"><Icon name="heart" size={18} /> Virtual pets on Monad</p>
+          <h1>Feed it.<br /><span>Keep it alive.</span></h1>
+          <p className="home-lede">Raise a pet in your wallet. Mint {choices.filter(p => p.free).length === 5 ? 'any of five pets' : 'a pet'} for gas only{claimHref && ', or check if you can claim the original cat'}.</p>
           <div className="cta-row">
-            <a className="btn btn-pink btn-lg" href="/adopt">Get a pet, free</a>
+            <a className="btn btn-pink btn-lg" href="/adopt">Get a pet <span aria-hidden>→</span></a>
             <a className="btn btn-ghost btn-lg" href="#how">How it works</a>
           </div>
-          <p className="fine">No wallet? Make an account with Face ID and we cover the gas to get you started.{claimHref && <> Been on Monad a while? Your wallet may have a cat waiting: <a href={claimHref}>check the claim list</a>.</>}</p>
+          {passkeyEnabled() && passkeySupport().tier !== 'no' &&
+            <p className="home-note">No wallet? <button type="button" onClick={onConnect} disabled={connecting}>Start with a passkey</button></p>}
         </div>
-        <div className="hero-stage">
-          <div className="shell">{stage}</div>
-          {onCharacter ? (
-            <div className="hero-switch" role="group" aria-label="Which pet to show">
-              {HERO.map((h) => <button key={h.c} type="button" className={character === h.c ? 'is-on' : ''} onPointerDown={() => void loadDrawing(h.c)} onClick={() => onCharacter(h.c)} aria-pressed={character === h.c}>{h.label}</button>)}
+
+        <div className="home-device">
+          <div className="home-screen">
+            {stage}
+            <div className="home-caption" aria-live="polite">
+              <b>{pet.brand}</b>
+              <span>Tap to pet <Icon name="heart" size={15} /></span>
             </div>
-          ) : (
-            <p className="hero-cap">Tap it. It likes that.</p>
-          )}
+          </div>
+          <div className="home-switch" role="group" aria-label="Choose a pet to preview">
+            {choices.map(p => (
+              <button key={p.col} type="button" aria-label={p.brand} title={p.brand} aria-pressed={character === p.character}
+                onPointerDown={() => void loadDrawing(p.character)} onClick={() => onCharacter(p.character)}>
+                <img src={'/social/av/' + p.portraits + 'content.webp'} width={64} height={64} draggable={false} alt="" />
+              </button>
+            ))}
+          </div>
+          <div className="home-terms">
+            <span>{pet.free ? 'Mint & care · Gas only' : 'Care · 1 MON + gas'}</span>
+            {detail && <a href={detail}>{pet.free ? 'Meet ' + pet.one : 'Check cat claim'} →</a>}
+          </div>
+        </div>
+      </section>
+
+      <section className="home-care" id="how" aria-labelledby="care-title">
+        <h2 id="care-title">How it works</h2>
+        <div className="home-routine">
+          <div><Icon name="bowl" size={46} /><div><h3>Feed daily</h3><p>A full bowl lasts 24 hours. If it stays empty for another 24 hours, your pet becomes a ghost. Its portrait changes with its mood.</p></div></div>
+          <div><Icon name="yarn" size={46} /><div><h3>Keep it happy</h3><p>Play, wash and put it to bed. A week of good care can earn a <a href="/leaderboard">crown</a>. Only hunger kills.</p></div></div>
+          <div><Icon name="grave" size={46} /><div><h3>Got a ghost?</h3><p>You can revive a ghost whenever you want. All four meters return to 60 and the death stays on its record.</p></div></div>
+        </div>
+        <div className="home-costs">
+          <div>
+            <h3>What does it cost?</h3>
+            <p>Add network gas to each MON price. Naming or renaming any pet costs 10 MON. Petting and waking cost gas only.</p>
+          </div>
+          <table>
+            <thead><tr><th scope="col">Pet</th><th scope="col">Per care action</th><th scope="col">Revival</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><a href="/adopt">Free mints</a></th><td>Gas only</td><td>Gas only</td></tr>
+              <tr><th scope="row">{claimHref ? <a href={claimHref}>Original cat</a> : 'Original cat'}</th><td>1 MON</td><td>1,000 MON</td></tr>
+            </tbody>
+          </table>
         </div>
       </section>
 
       <LiveRow />
-
+      <nav className="home-links" aria-label="Explore Emogotchi">
+        <a href={galleryHref(pet.col)}><Icon name="heart" size={22} />Pet gallery</a>
+        <a href="/shop"><Icon name="pumpkin" size={25} />Item shop</a>
+        <a href="/nft"><Icon name="sparkle" size={24} />On-chain art</a>
+        <a href="/inversebrah"><Icon name="camera" size={24} />inversebrah art</a>
+      </nav>
       <BurnBar />
-
-      <section className="pets-two pets-three" aria-label="The three pets">
-        <article className="pet-card" data-pet="cat">
-          <h2>Emogotchi</h2>
-          <p className="pet-card-sub">The cat. 82,000 of them, airdropped to Monad.</p>
-          <p>Every feed, wash, play and nap costs 1 MON, and 80% of it buys EMO and burns it. Name it for 10 MON
-            and the name shows in every wallet and marketplace. Let it starve and it dies; bringing it back costs
-            1,000 MON.</p>
-          {/* No "buy on OpenSea" here. The contract emits ERC-4906 MetadataUpdate on every action, but OpenSea's
-              refresh lags badly, so a listing can show a healthy cat that has actually starved. Sending someone
-              to buy on a stale picture is not a trade we want to cause, least of all through the starvation. */}
-          <div className="pet-card-cta">
-            {claimHref && <a className="btn btn-ghost" href={claimHref}>Check the claim list</a>}
-            <a className="btn btn-ghost" href="/pets">Browse every cat</a>
-          </div>
-        </article>
-        <article className="pet-card" data-pet="frok">
-          <h2>Inversegotchi</h2>
-          <p className="pet-card-sub">The frok. Free to mint, one per wallet, no cap.</p>
-          <p>Same four meters, same on-chain record, same way to die. Every care action is free, so all it costs
-            is gas. He has four stunts of his own, counted on chain, and his own crown and leaderboard.</p>
-          <div className="pet-card-cta">
-            <a className="btn btn-pink" href="/mint">Mint one, free</a>
-            <a className="btn btn-ghost" href="/inversebrah">See the art</a>
-          </div>
-        </article>
-        <article className="pet-card" data-pet="sahur">
-          <h2>{PETS.sahur.fullBrand}</h2>
-          <p className="pet-card-sub">The Sahur. Free to mint, one per wallet, no cap.</p>
-          <p>The number-one AI-made character, as a pet. Same four meters, same on-chain record, same way to die,
-            and every care action is free. One stunt of his own, tung tung tung, counted on chain, and his own
-            crown and leaderboard.</p>
-          <div className="pet-card-cta">
-            <a className="btn btn-pink" href="/tung">Mint one, free</a>
-            <a className="btn btn-ghost" href="/pets?pet=sahur">Browse every Sahur</a>
-          </div>
-        </article>
-        {__THICCUMS__ && hasPet('thiccums') ? <article className="pet-card" data-pet="thiccums">
-          <h2>Thiccumsgotchi</h2>
-          <p className="pet-card-sub">The seal. Free to mint, one per wallet, no cap.</p>
-          <p>Thiccums the Seal, the $THICCUMS mascot, as a pet. Same four meters, same on-chain record, same way to
-            die, and every care action is free. One stunt of his own, the butt bounce, counted on chain, and his own
-            crown and leaderboard.</p>
-          <div className="pet-card-cta">
-            <a className="btn btn-pink" href="/thiccums">Mint one, free</a>
-            <a className="btn btn-ghost" href="/pets?pet=thiccums">Browse every Thiccums</a>
-          </div>
-        </article> : null}
-        {__R3TARDS__ && hasPet('r3tards') ? <article className="pet-card" data-pet="r3tards">
-          <h2>r3tardgotchi</h2>
-          <p className="pet-card-sub">The r3tard. Free to mint, one per wallet, no cap.</p>
-          <p>The r3tards face on a stick figure body, as a pet. Same four meters, same on-chain record, same way to
-            die, and every care action is free. No stunt: just him, his own crown and his own leaderboard.</p>
-          <div className="pet-card-cta">
-            <a className="btn btn-pink" href="/r3tardgotchi">Mint one, free</a>
-            <a className="btn btn-ghost" href="/pets?pet=r3tards">Browse every r3tard</a>
-          </div>
-        </article> : null}
-        {__EMONAD__ && hasPet('emonad') ? <article className="pet-card" data-pet="emonad">
-          <h2>Emonadgotchi</h2>
-          <p className="pet-card-sub">Emonad, the face of $EMO. Free to mint, one per wallet, no cap.</p>
-          <p>The $EMO mascot as a pet. Same four meters, same on-chain record, same way to die, and every care action is
-            free. Every item in the shop fits him, and crowned it all goes gold. His own crown and his own leaderboard.</p>
-          <div className="pet-card-cta">
-            <a className="btn btn-pink" href="/emonadgotchi">Mint one, free</a>
-            <a className="btn btn-ghost" href="/pets?pet=emonad">Browse every Emonad</a>
-          </div>
-        </article> : null}
-      </section>
-
-      <section className="features" aria-label="What else is here">
-        <div className="feature">
-          <span className="feature-ico"><Icon name="sparkle" size={40} /></span>
-          <h3>The art is on chain</h3>
-          <p>No server, no IPFS. The contract composes the picture itself, for the mood your pet is in right now.</p>
-        </div>
-        <div className="feature">
-          {/* the pumpkin, not the emo hair: the hair is a muddy silhouette at 40px, and the haunted room is a
-              real shop item too */}
-          <span className="feature-ico"><Icon name="pumpkin" size={40} /></span>
-          <h3>An item shop</h3>
-          <p>On-chain cosmetics any pet can wear, drawn by the art contract. A witch hat, a haunted room, the Backrooms, emo hair.</p>
-        </div>
-        <div className="feature">
-          <span className="feature-ico"><Icon name="flame" size={40} /></span>
-          <h3>A leaderboard</h3>
-          <p>The contract scores how well you have kept your pet over the week. The best 100 wear the crown.</p>
-        </div>
-        <div className="feature">
-          <span className="feature-ico"><Icon name="coin" size={40} /></span>
-          <h3>No wallet needed</h3>
-          <p>Face ID makes you a real Monad account, and we cover the gas for your first few actions. Four taps.</p>
-        </div>
-      </section>
-
-      <section className="how" id="how" aria-label="How it works">
-        <h2>How it works</h2>
-        <ol className="steps">
-          <li><span className="step-n">1</span><div><b>Get a pet.</b> {__EMONAD__ && hasPet('emonad') ? 'A frok, a Sahur, a Thiccums, a r3tard or an Emonad' : __R3TARDS__ && hasPet('r3tards') ? 'A frok, a Sahur, a Thiccums or a r3tard' : __THICCUMS__ && hasPet('thiccums') ? 'A frok, a Sahur or a Thiccums' : 'A frok or a Sahur'} is free to mint. Cats were airdropped, and the rest are on the claim list.</div></li>
-          <li><span className="step-n">2</span><div><b>Look after it.</b> Four meters: food, clean, fun, energy. It tells you what it needs, about once a day each.</div></li>
-          <li><span className="step-n">3</span><div><b>Name it for 10 MON.</b> The name lives on chain and shows everywhere the NFT does.</div></li>
-          <li><span className="step-n">4</span><div><b>Keep it alive.</b> Only hunger kills; the rest just makes it sad. Its picture changes with its mood, and a ghost means you owe 1,000 MON. Streaks are recorded on chain.</div></li>
-        </ol>
-      </section>
-
       <Faq />
-
       <SiteFooter />
     </main>
   );
@@ -207,18 +132,18 @@ function LiveRow() {
       <a className="live-card" href="/emotown" data-live="town">
         <img src="/brand/emotown-live.webp" alt="" width={1200} height={630} loading="eager" decoding="async" />
         <div className="live-card-text">
-          <p className="live-card-kicker"><span className="live-dot" aria-hidden /> Live now <span className="nav-beta">Beta</span></p>
+          <p className="live-card-kicker"><span className="nav-beta">Beta</span></p>
           <h2>Emotown</h2>
-          <p>{live.town !== null ? <><b className="tnum">{live.town.toLocaleString('en-US')}</b> pets are in town right now: every pet whose owner looked after it today, doing on the street whatever its owner does to it, live.</> : <>Every pet whose owner looked after it today is in town, doing on the street whatever its owner does to it, live.</>}</p>
+          <p>{live.town !== null ? <><b className="tnum">{live.town.toLocaleString('en-US')}</b> {live.town === 1 ? 'pet is' : 'pets are'} in town. </> : null}Watch recently cared-for pets wander the streets and react to their owners.</p>
           <span className="live-card-go">Walk in <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden><path d="M2.5 7h9M8 3.5 11.5 7 8 10.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
         </div>
       </a>
       <a className="live-card" href="/fightclub" data-live="fight">
         <img src="/brand/fightclub-live.webp" alt="" width={1200} height={630} loading="eager" decoding="async" />
         <div className="live-card-text">
-          <p className="live-card-kicker"><span className="live-dot" aria-hidden /> Live now <span className="nav-beta">Beta</span></p>
+          <p className="live-card-kicker"><span className="nav-beta">Beta</span></p>
           <h2>Fight Club</h2>
-          <p>Any pet against any pet for MON, 50/50 by Pyth's random number, winner takes the pot.{live.fights !== null && live.fights > 0 ? <> <b className="tnum">{live.fights.toLocaleString('en-US')}</b> challenges so far{live.open && live.open.n > 0 ? <>, <b className="tnum">{live.open.n}</b> open to anyone right now at up to <b className="tnum">{mon(live.open.top)} MON</b> a side</> : null}.</> : null}</p>
+          <p>Both players stake MON. Each pet has a 50% chance to win the pot.{live.fights !== null && live.fights > 0 ? <> <b className="tnum">{live.fights.toLocaleString('en-US')}</b> challenges so far{live.open && live.open.n > 0 ? <>, <b className="tnum">{live.open.n}</b> open to anyone right now at up to <b className="tnum">{mon(live.open.top)} MON</b> a side</> : null}.</> : null}</p>
           <span className="live-card-go">Into the ring <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden><path d="M2.5 7h9M8 3.5 11.5 7 8 10.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
         </div>
       </a>

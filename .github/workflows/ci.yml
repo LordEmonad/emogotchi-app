@@ -18,6 +18,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - name: Check pet routines and visit isolation
+        run: node --experimental-strip-types tools/check-visit-memory.mjs
       - run: cp apps/web/.env.example apps/web/.env.local && pnpm build
 
   worker:

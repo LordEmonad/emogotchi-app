@@ -20,7 +20,8 @@ import { Landing } from './ui/Landing';
 import { Faq } from './ui/Faq';
 import { SiteFooter } from './ui/SiteFooter';
 import { PetView, type CatTab, type ItemRow } from './ui/PetView';
-import { NoPet } from './ui/NoPet';
+import { RoomHabits } from './scene/habits';
+import { NoPet, RoomLoading } from './ui/NoPet';
 import { NftArt, NFT_STATES, type NftState } from './ui/NftArt';
 import { BurnBar } from './ui/BurnBar';
 import { renderShareCard } from './ui/shareCard';
@@ -211,11 +212,16 @@ function Home({ petId, petCol }: { petId: number | null; petCol: Collection }) {
     if (!wrongChain || !chainCfg || topupIsAway) return;
     void ensureChain(chainCfg.chain.id, chainCfg.chain.name, chainCfg.rpcUrl, chainCfg.explorer).catch(() => {});
   }, [wrongChain, topupIsAway]);
-  const activeCat = live ? (chainStore?.active() ?? null) : null;
+  // When a shared pet is unavailable, never substitute the wallet's first pet.
+  // This check stops applying when the owner explicitly switches tabs.
+  const selected = live ? (chainStore?.active() ?? null) : null;
+  const missingLink = live && petId !== null && snap.activeId === petId && snap.activeCol === petCol
+    && (selected?.id !== petId || selected.col !== petCol);
+  const activeCat = missingLink ? null : selected;
   const character: Character = live ? characterOf(activeCat?.col ?? 'cat') : demoCharacter;
   const col: Collection = live ? (activeCat?.col ?? 'cat') : collectionOf(demoCharacter);
   const free = PETS[col].free;   // inversebrah's and Sahur's care is gas only; only a name costs
-  const owns = live ? (chainStore?.ownsActive() ?? false) : true;
+  const owns = live ? !!activeCat && !!chainStore?.ownsActive() : true;
   // the owner's profile (Emotown social): their name once they have claimed one, else the short address
   const ownerAddr = activeCat ? activeCat.owner.toLowerCase() : null;
   useCards(ownerAddr ? [ownerAddr] : NO_ADDRESSES);
@@ -359,14 +365,21 @@ function Home({ petId, petCol }: { petId: number | null; petCol: Collection }) {
     if (g.sleeping && !dState.sleeping) void director.sleep();
     if (!g.sleeping && dState.sleeping) void director.wake();
   }, [live, director, holding, g.alive, g.sleeping, dState.sleeping, dState.busy, dState.dead]);
+  // The demo meters tick four times a second. A timer tied to the raw values
+  // never reaches its first yawn or growl until the meter has hit zero.
+  const tired = g.alive && !g.sleeping && g.stats.energy <= 30;
+  const hungry = g.alive && !g.sleeping && g.stats.food <= 28;
+  useEffect(() => { director?.setRoomNeeds(tired, hungry); }, [director, tired, hungry]);
   useEffect(() => {
-    if (!director || !g.alive || g.sleeping || g.stats.energy > 30) return;
-    const id = setInterval(() => { void director.yawn(); }, 14000); return () => clearInterval(id);
-  }, [director, g.alive, g.sleeping, g.stats.energy]);
+    if (!director || !tired) return;
+    const id = setInterval(() => { void director.yawn(); }, 14000);
+    return () => clearInterval(id);
+  }, [director, tired]);
   useEffect(() => {
-    if (!director || !g.alive || g.sleeping || g.stats.food > 28) return;
-    const id = setInterval(() => { void director.rumble(); }, 11000); return () => clearInterval(id);
-  }, [director, g.alive, g.sleeping, g.stats.food]);
+    if (!director || !hungry) return;
+    const id = setInterval(() => { void director.rumble(); }, 11000);
+    return () => clearInterval(id);
+  }, [director, hungry]);
   useEffect(() => {
     if (live || !director || !g.sleeping || g.stats.energy < 100) return;
     dispatch({ type: 'slept', on: false }); void director.wake();
@@ -539,7 +552,7 @@ function Home({ petId, petCol }: { petId: number | null; petCol: Collection }) {
   // so on a shared /pet/<id> link we only wait for the first read to land
   const liveLoading = live && (!snap.loaded || (connected && !wallet.demo && (snap.owner ?? '').toLowerCase() !== (wallet.address ?? '').toLowerCase()));
   const which: Exclude<ViewOverride, 'auto'> | 'loading' = view !== 'auto' ? view
-    : live ? (petId === null && !connected ? 'landing' : liveLoading ? 'loading' : !liveHasCat ? 'nopet' : !g.alive ? 'dead' : 'pet')
+    : live ? (petId === null && !connected ? 'landing' : liveLoading || missingLink ? 'loading' : !liveHasCat ? 'nopet' : !g.alive ? 'dead' : 'pet')
       : !connected ? 'landing' : !hasPet ? 'nopet' : !g.alive ? 'dead' : 'pet';
   useEffect(() => { if (live) return; if (view === 'dead' && g.alive) dispatch({ type: 'kill' }); if (view === 'pet' && !g.alive) dispatch({ type: 'revived' }); }, [live, view, g.alive]);
   const tabs: CatTab[] = live ? snap.cats.map((c) => ({ id: c.id, col: c.col, name: c.name, alive: c.alive, crowned: c.crowned }))
@@ -642,30 +655,37 @@ function Home({ petId, petCol }: { petId: number | null; petCol: Collection }) {
   // a live pet's room opens on the pet as it is (see shownKey): dressed, asleep, a ghost, its poop down, before the first
   // frame; the effects above then follow the chain from there
   const onDirector = (d: Director | null) => {
+    if (d) d.setRoomHabits(new RoomHabits(d.petRig, activeCat?.id));
     if (d && live && activeCat) d.arrive({ sleeping: g.sleeping, dead: !g.alive, poop: g.poop, sad, dirty, crown, costumes: dressKey ? (dressKey.split(',') as Costume[]) : [], hair });
     setDirector(d);
   };
+  // A shared spectator link never creates an owner's memory. Distinguish two
+  // wallets on the same browser, as well as two pets from the same collection.
+  const visitKey = which !== 'pet' || !owns ? undefined
+    : live && activeCat && connected && !liveLoading && ownerAddr === wallet.address?.toLowerCase()
+      ? `${chainCfg?.chain.id}.${ownerAddr}.${shownKey}`
+      : !live && wallet.demo ? 'demo.' + character : undefined;
   const stage = (
-    <Stage key={shownKey} onDirector={onDirector} night={g.sleeping} thought={thought} thoughtSide={dState.x > 330 ? -1 : 1} onPet={onPet} scene={scene} character={character}>
+    <Stage key={shownKey} visitKey={visitKey} onDirector={onDirector} night={g.sleeping} thought={thought} thoughtSide={dState.x > 330 ? -1 : 1} onPet={onPet} scene={scene} character={character}>
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => <div key={t.id} className="toast"><span className="toast-mon">{t.text}</span>{t.emo && <span className="toast-emo"><Icon name="flame" size={14} /> {t.emo}</span>}</div>)}
       </div>
     </Stage>
   );
-  const explorer = chainCfg?.explorer && chainCfg.contract ? `${chainCfg.explorer}/address/${chainCfg.contract}` : null;
-  // the cat on a block explorer, so anyone can see the token itself, not just our picture of it
-  const catOnChain = chainCfg?.explorer && chainCfg.contract && activeCat ? `${chainCfg.explorer}/nft/${chainCfg.contract}/${activeCat.id}` : null;
+  const petOnChain = chainCfg?.explorer && chainClient && activeCat
+    ? `${chainCfg.explorer}/nft/${chainClient.addr(activeCat.col)}/${activeCat.id}` : null;
 
   return (
     <div className={`page view-${which}`}>
-      <Header wallet={wallet} onConnect={() => setModal(true)} onDisconnect={doDisconnect} spentMon={connected ? g.spentMon : undefined} burnedEmo={connected ? g.burnedEmo : undefined} />
+      <Header wallet={wallet} onConnect={() => setModal(true)} onDisconnect={doDisconnect} spentMon={connected ? g.spentMon : undefined} burnedEmo={connected && !live ? g.burnedEmo : undefined} />
       {which === 'landing' && <Landing stage={stage} onConnect={() => setModal(true)} connecting={wallet.status === 'connecting'} claimHref={chainCfg?.drop ? '/claim' : null} character={demoCharacter} onCharacter={setCharacter} />}
-      {which === 'loading' && <main className="nopet"><div className="shell"><div className="empty-room"><div className="empty-dots" /><div className="empty-floor" /><div className="empty-card"><h2>Looking in your wallet…</h2>{snap.error && <p className="tnum">{snap.error}</p>}</div></div></div></main>}
-      {which === 'nopet' && <NoPet address={wallet.address ?? '0x0000…0000'} onDemo={() => { if (live) doDemo(); else setHasPet(true); }} />}
+      {which === 'loading' && <RoomLoading pet={petId === null ? null : fallbackName(petCol, petId)}
+        failed={!!snap.error || (!liveLoading && missingLink)} onRetry={async () => { await chainStore?.refresh(); }} />}
+      {which === 'nopet' && <NoPet claimHref={chainCfg?.drop ? '/claim' : null} address={wallet.address ?? '0x0000…0000'} onDemo={() => { setView('auto'); setHasPet(true); doDemo('cat'); }} />}
       {(which === 'pet' || which === 'dead') && <PetView stage={stage} g={g} d={dState} name={name} onName={(nm) => void onName(nm)} act={(a) => void act(a)} tabs={tabs} activeId={live ? activeCat?.id ?? null : DEMO_ALL ? 1 : null} onShare={live && activeCat ? () => void onShare() : undefined} shareNote={shareNote} onSend={canSend ? () => setSending(activeCat) : undefined} onSendItem={canSend && holdsItems ? () => setSendingItem(true) : undefined} onTab={(id, col) => { if (!live) { setCharacter(characterOf(col)); return; } setAllMode(false); chainStore?.setActive(id, col); }} all={allCounts ? { on: allOn, counts: allCounts } : undefined} onAll={() => setAllMode(true)} pending={pending} stuck={snap.stuck ? { onOpenWallet: walletKind() === 'walletconnect' ? openWalletAgain : undefined, onGiveUp: () => chainStore?.abandon() } : null} locked={live && (!owns || !!snap.pending || wrongChain)} live={live} owner={ownerLink} items={live ? itemRows : demoRows} kapparot={petMove === 'kapparot' && (!live || owns) ? onKapparot : undefined} falcon={petMove === 'falcon' && (!live || owns) ? onKapparot : undefined} selfie={petMove === 'selfie' && (!live || owns) ? onKapparot : undefined} shopHref={live && chainCfg?.items ? '/shop' : undefined} character={character} />}
       {(which === 'pet' || which === 'dead') && live && owns && <NotifNudge />}
       {which !== 'landing' && which !== 'nopet' && which !== 'loading' && (
-        <><BurnBar /><SiteFooter extra={catOnChain ? <a href={catOnChain} target="_blank" rel="noreferrer">This cat on chain</a> : undefined} /></>
+        <><BurnBar /><SiteFooter extra={petOnChain ? <a href={petOnChain} target="_blank" rel="noreferrer">This pet on chain</a> : undefined} /></>
       )}
       {shareCard && <Suspense fallback={null}><ShareModal cat={shareCard.cat} blob={shareCard.blob} onClose={() => setShareCard(null)} /></Suspense>}
       {sendingItem && snap.owner && <Suspense fallback={null}><SendItemPicker held={snap.held} me={snap.owner} myPets={snap.cats} worn={snap.worn} onClose={() => setSendingItem(false)} onSent={() => { void chainStore?.refresh(); }} /></Suspense>}

@@ -2,12 +2,7 @@
  * /pets — every pet that exists, read straight from its contract: the cats (Emogotchi) or the inversebrahs
  * (Inversegotchi), one collection at a time, switched at the top. (/cats still works and means the cats.)
  *
- * There is no indexer behind this, so what it can do is shaped by what the contract can answer:
- *  - browse: the newest cats first, a screenful at a time
- *  - a token id: one lookup
- *  - a wallet address: `catsOf`, one call, every cat that wallet holds
- *  - "my cats": the same, for the connected wallet
- * Searching by *name* would need a scan of all 82k tokens, so it is not offered rather than faked.
+ * Search uses the collection index for names and history, and the contract for live records.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CHAIN_MODE, chainClient, chainCfg } from '../game/chain';
@@ -16,6 +11,7 @@ import type { Address, CatView, Collection } from '@emo-pets/chain';
 import { shortAddr, getProvider, hasWallet } from '../wallet';
 import { Icon } from './Icon';
 import { PETS, anA, galleryHref, knownPets } from '../pets';
+import { ReadIssue } from './ReadIssue';
 import { BurnBar } from './BurnBar';
 import { DARBUKA, DREIDEL, FALCON, KAPPAROT, accessoriesOf, costumeOf, costumePortrait, hairOf, portraitSetOf } from '../items';
 import { svgSrc } from './svgImg';
@@ -93,7 +89,10 @@ export function Gallery({ initial = 'cat' }: { initial?: Collection }) {
   const [col, setColState] = useState<Collection>(pets.includes(initial) ? initial : 'cat');
   const P = PET[col];
   const [rows, setRows] = useState<Row[] | null>(null);
-  const [total, setTotal] = useState(0);
+  const [total, setTotal] = useState<number | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [indexFailed, setIndexFailed] = useState(false);
   const [page, setPage] = useState(0);
   const [pages, setPages] = useState(0);
   const [mode, setMode] = useState<Mode>({ kind: 'browse' });
@@ -112,13 +111,17 @@ export function Gallery({ initial = 'cat' }: { initial?: Collection }) {
    */
   useEffect(() => {
     let dead = false;
-    setIndex(null);
-    const take = (j: CatIndex | null) => { if (!dead && j && Array.isArray(j.named)) setIndex(withDied(j)); };
+    setIndex(null); setIndexFailed(false);
+    const take = (j: CatIndex | null) => {
+      if (dead) return;
+      if (!j || !Array.isArray(j.named)) throw new Error('Missing index');
+      setIndex(withDied(j)); setIndexFailed(false);
+    };
     const q = col === 'cat' ? '' : `?pet=${P.api}`;
     const pull = (first: boolean) => void fetch(`/api/cats${q}`, { cache: 'no-cache' })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('worker'))))
       .then(take)
-      .catch(() => (first && col === 'cat' ? fetch('/index/cats.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then(take) : Promise.resolve()).catch(() => {}));
+      .catch(() => (first && col === 'cat' ? fetch('/index/cats.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then(take) : Promise.reject()).catch(() => { if (!dead) setIndexFailed(true); }));
     pull(true);
     // keep the lists fresh on a page left open. Every 5 minutes, NOT every minute: the Worker's cache lives 30 s and
     // each miss is a full HyperSync fold on the shared token (which rate-limited on 2026-09-24), so a faster poll
@@ -126,8 +129,8 @@ export function Gallery({ initial = 'cat' }: { initial?: Collection }) {
     // Alive view drops a pet whose live read says it has died since.
     const tick = setInterval(() => pull(false), 300000);
     return () => { dead = true; clearInterval(tick); };
-  }, [col]);
-  const setCol = (c: Collection) => { setColState(c); setRows(null); setPage(0); setFilter('all'); setQuery(''); setMode({ kind: 'browse' }); setError(null); history.replaceState(null, '', galleryHref(c)); };
+  }, [col, attempt]);
+  const setCol = (c: Collection) => { setColState(c); if (c !== col) setTotal(null); setRows(null); setPage(0); setFilter('all'); setQuery(''); setMode({ kind: 'browse' }); setError(null); history.replaceState(null, '', galleryHref(c)); };
 
   /** one distinct portrait per mood+crown, fetched once, all at the same time */
   const paint = useCallback(async (cats: CatView[], alive: () => boolean) => {
@@ -141,9 +144,12 @@ export function Gallery({ initial = 'cat' }: { initial?: Collection }) {
     }));
   }, []);
 
+  const needsIndex = mode.kind === 'name' || (mode.kind === 'browse' && INDEXED.includes(filter));
   useEffect(() => {
     const client = chainClient;
     if (!client) return;
+    setFailed(false); setError(null); setRows(null); setPages(0);
+    if (needsIndex && !index) { setBusy(false); return; }
     let dead = false;
     const alive = () => !dead;
     const load = async () => {
@@ -152,6 +158,8 @@ export function Gallery({ initial = 'cat' }: { initial?: Collection }) {
         const t = await client.totals(col);
         if (dead) return;
         setTotal(t.totalSupply);
+        setFailed(false);
+        if (!t.totalSupply) { setRows([]); setPages(0); setError('No pets in this collection yet.'); return; }
         let cats: CatView[];
         // every route ends as "these ids, this page of them"
         let ids: number[];
@@ -169,10 +177,12 @@ export function Gallery({ initial = 'cat' }: { initial?: Collection }) {
           ids = [mode.id];
         } else if (mode.kind === 'crown') {
           const crown = await client.crownList(col);
+          if (dead) return;
           if (!crown.length) { setRows([]); setPages(0); setError(`No ${P.one} wears the crown yet. ${anA(P.one)} ${P.one} needs a week of care history before it can rank.`); return; }
           ids = crown.map((e) => e.id);
         } else if (mode.kind === 'owner') {
           const held = await client.catsOf(mode.owner, col);
+          if (dead) return;
           if (!held.length) { setRows([]); setPages(0); setError(mode.mine ? `This wallet holds no ${P.brand}.` : `${shortAddr(mode.owner)} holds no ${P.brand}.`); return; }
           ids = held.map((c) => c.id);
         } else {
@@ -189,12 +199,12 @@ export function Gallery({ initial = 'cat' }: { initial?: Collection }) {
         // what each pet wears, one call for the page; a failure here just shows them plain
         void client.equippedMany(cats.map((c) => c.id), col).then((worn) => { if (!dead) setRows((rs) => rs?.map((r) => ({ ...r, worn: worn[r.cat.id] ?? [] })) ?? rs); }).catch(() => {});
         await paint(cats, alive);
-      } catch (e) { if (!dead) setError((e as Error).message); } finally { if (!dead) setBusy(false); }
+      } catch { if (!dead) { setFailed(true); setError(null); } } finally { if (!dead) setBusy(false); }
     };
     void load();
     const id = setInterval(() => void load(), 60000);
     return () => { dead = true; clearInterval(id); };
-  }, [page, mode, filter, index, paint, col]);
+  }, [page, mode, filter, index, paint, col, needsIndex, attempt]);
 
   const search = () => {
     const q = query.trim();
@@ -231,7 +241,7 @@ export function Gallery({ initial = 'cat' }: { initial?: Collection }) {
     <main className="gallery">
       <div className="lb-head">
         <h1>{heading}</h1>
-        <p>{total.toLocaleString()} {total === 1 ? P.one : P.many} so far. Every picture and every number below is read from the contract as you look at it. Nothing is hosted; it lives on Monad.</p>
+        <p>{total !== null && <>{total.toLocaleString()} {total === 1 ? P.one : P.many} so far. </>}Search by name, number or wallet address. Each portrait reflects the pet’s mood on Monad.</p>
       </div>
       {pets.length > 1 && (
         <div className="pet-switch" role="tablist" aria-label="Which pets">
@@ -252,14 +262,16 @@ export function Gallery({ initial = 'cat' }: { initial?: Collection }) {
       </div>
       <div className="gal-chips">
         {FILTERS.map((f) => (
-          <button key={f.key} className={`chip-btn ${filter === f.key ? 'is-on' : ''}`} onClick={() => { setFilter(f.key); setPage(0); if (mode.kind !== 'browse') setMode({ kind: 'browse' }); }}>{f.label}{(() => { const ids = INDEXED.includes(f.key) ? indexedIds(f.key, index, total) : undefined; return ids ? ` · ${ids.length.toLocaleString()}` : ''; })()}</button>
+          <button key={f.key} className={`chip-btn ${filter === f.key ? 'is-on' : ''}`} onClick={() => { setFilter(f.key); setPage(0); if (mode.kind !== 'browse') setMode({ kind: 'browse' }); }}>{f.label}{(() => { const ids = total !== null && INDEXED.includes(f.key) ? indexedIds(f.key, index, total) : undefined; return ids ? ` · ${ids.length.toLocaleString()}` : ''; })()}</button>
         ))}
       </div>
       {error && <p className="lb-note">{error}</p>}
-      {rows === null && !error && <p className="lb-note">Reading the {P.many} from the contract…</p>}
+      {failed || (needsIndex && !index && indexFailed)
+        ? <ReadIssue retry={() => setAttempt(n => n + 1)}>Couldn’t load the gallery.</ReadIssue>
+        : rows === null && !error && <p className="lb-note">Reading the {P.many} from the contract…</p>}
       {shownRows && rows && filter !== 'all' && !INDEXED.includes(filter) && (
         <p className="gallery-count tnum gal-filter-note">
-          {shownRows.length} of the {rows.length} {P.many} loaded{mode.kind === 'browse' ? ` (of ${total.toLocaleString()})` : ''}. This one sifts the {P.many} on the page rather than the whole collection. Load more to widen it.
+          {shownRows.length} of the {rows.length} {P.many} loaded{mode.kind === 'browse' && total !== null ? ` (of ${total.toLocaleString()})` : ''}. This one sifts the {P.many} on the page rather than the whole collection. Load more to widen it.
         </p>
       )}
       {INDEXED.includes(filter) && index && rows?.length ? (

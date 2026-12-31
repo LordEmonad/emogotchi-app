@@ -101,15 +101,16 @@ export function R3Mint() {
     switch (state) {
       case 'soon': return <button className={cls} disabled aria-disabled="true">Coming soon</button>;
       case 'connect': return <button className={cls} onClick={() => w.setModal(true)} disabled={w.wallet.status === 'connecting'}>{w.wallet.status === 'connecting' ? 'Connecting…' : 'Connect and mint'}</button>;
+      case 'error': return <button className={cls} onClick={m.retry}>Couldn’t check wallet · Try again</button>;
       case 'checking': return <button className={cls} disabled>Looking in your wallet…</button>;
-      case 'ready': return <button className={cls} onClick={() => void (preview && fake ? pretend() : m.mint())}>Mint a r3tard · free</button>;
+      case 'ready': return <button className={cls} onClick={() => void (preview && fake ? pretend() : m.mint())}>Mint a r3tard · gas only</button>;
       case 'sending': return <button className={cls} disabled>{w.wallet.kind === 'passkey' ? 'Minting…' : 'Minting · confirm in your wallet…'}</button>;
       case 'done': return <a className={cls} href={m.mintedId ? petHref('r3tards', m.mintedId) : '/'}>He's yours{m.mintedId ? ` · #${m.mintedId}` : ''} → take care of him</a>;
       case 'minted': return <a className={cls} href="/">You have yours already → go see him</a>;
     }
   };
   const note = state === 'done' || state === 'minted' ? 'One per wallet, forever. Do not let him starve.'
-    : 'Free to mint · no cap · one per wallet · every action free · naming him is 10 MON and 80% of it buys EMO and burns it.';
+    : 'One per wallet · Mint, care and revival cost gas only · Optional name or rename for 10 MON plus gas.';
   const open = state !== 'soon';
 
   return (
@@ -136,9 +137,9 @@ export function R3Mint() {
           </Card>
           <Card tag="The fifth pet · free mint" className="r3m-offer" tilt={0.4}>
             <h2>Meet the r3tard.<br /><em>Mint him free.</em></h2>
-            <p>A r3tard that lives in your wallet, on Monad. Free to mint, no cap, no allowlist, one per wallet. Feed him, wash him, play with him, put him to bed. All of it free. Everything about him, his picture included, lives on chain.</p>
+            <p>A r3tard that lives in your wallet, on Monad. Free to mint, no cap, no allowlist, one per wallet. Feed him, wash him, play with him, put him to bed. You only pay gas for care. Everything about him, his picture included, lives on chain.</p>
             <ul className="r3m-facts">
-              <li><span>Price</span><b>Free</b></li>
+              <li><span>Price</span><b>Gas only</b></li>
               <li><span>Supply</span><b>No cap</b></li>
               <li><span>Per wallet</span><b>One</b></li>
               <li><span>Chain</span><b>Monad</b></li>
@@ -167,22 +168,22 @@ export function R3Mint() {
           </Card>
           <Card tag="Motto" className="r3m-motto" tilt={0.5}>
             <p>Just a bunch of r3tards on the Monad Blockchain<br />He sold? r3st in p3ac3<br />r3tards is not a r3al proj3ct</p>
-            <p className="r3m-then">He starved? r3st in p3ac3 too. The revive is free.</p>
+            <p className="r3m-then">He starved? r3st in p3ac3 too. Revival costs only gas.</p>
           </Card>
         </div>
 
         <div className="r3m-three">
           <Card tag="Free" tilt={-0.3}>
-            <h3>Free. All of it.</h3>
-            <p>The mint is free and so is every bit of care, even bringing him back from the dead. Gas is all you ever pay. One r3tard per wallet, forever.</p>
+            <h3>Gas only for care</h3>
+            <p>Minting, care and revival cost only gas. You can mint one r3tard per wallet.</p>
           </Card>
           <Card tag="Burn" tilt={0.4}>
-            <h3>Naming him burns EMO</h3>
-            <p>The one thing that costs anything: a name is 10 MON, and 80% of it buys EMO and burns it on the spot. The name lives on chain and shows in every wallet and marketplace.</p>
+            <h3>Give him a name</h3>
+            <p>Naming or renaming costs 10 MON plus gas. The contract sets aside 80% to buy and burn EMO. His name lives on chain.</p>
           </Card>
           <Card tag="Rules" tilt={-0.4}>
             <h3>Same rules as the cat</h3>
-            <p>Four meters, a poop every meal, naps, a crown for the best kept, and death after two days without food. His picture in your wallet changes with his mood. Streaks are recorded on chain.</p>
+            <p>Four meters, a poop every meal, naps and a crown for the best kept. A full meal gives you 48 hours to feed him again. His picture in your wallet changes with his mood. Streaks are recorded on chain.</p>
           </Card>
         </div>
 
@@ -204,10 +205,10 @@ export function R3Mint() {
 
         <Card tag="How it works" id="how" tilt={0.3}>
           <ol className="r3m-steps">
-            <li><span>1</span><div><b>Connect and mint.</b> One tap, one transaction, gas only. He arrives fresh with a week before his clock starts.</div></li>
-            <li><span>2</span><div><b>Take care of him.</b> Food, clean, fun, energy. He tells you what he needs, and it never costs a thing.</div></li>
-            <li><span>3</span><div><b>Name him for 10 MON.</b> The only paid act, and 80% of it burns EMO.</div></li>
-            <li><span>4</span><div><b>Keep him alive.</b> Only hunger kills. If he dies, the revive is free, but the death stays on his record.</div></li>
+            <li><span>1</span><div><b>Connect and mint.</b> One tap, one transaction, gas only. His clock starts at his first care action or after seven days, whichever comes first.</div></li>
+            <li><span>2</span><div><b>Take care of him.</b> Feed him daily, wash him, play and put him to bed. You only pay gas.</div></li>
+            <li><span>3</span><div><b>Name him for 10 MON.</b> Names are optional. Gas applies.</div></li>
+            <li><span>4</span><div><b>Keep him alive.</b> Only hunger kills. Revival is optional and costs only gas. The death stays on his record.</div></li>
             <li><span>5</span><div><b>Dress him up.</b> Every item in the shop fits him, the packs too.</div></li>
             <li><span>6</span><div><b>Never sell.</b> See the first rule.</div></li>
           </ol>

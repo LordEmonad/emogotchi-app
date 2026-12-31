@@ -283,7 +283,7 @@ export function Stats() {
       </Card>
       <p className="lb-note stats-contracts">
         <Contract label="cats" address={cats.address} /> · <Contract label="inversebrah" address={froks.address} />{sahurs && <> · <Contract label="Sahur" address={sahurs.address} /></>}{__THICCUMS__ && data.thiccums && <> · <Contract label="Thiccums" address={data.thiccums.address} /></>}{__R3TARDS__ && data.r3tards && <> · <Contract label="r3tards" address={data.r3tards.address} /></>}{__EMONAD__ && data.emonad && <> · <Contract label="Emonad" address={data.emonad.address} /></>} · <Contract label="items" address={shop.address} />
-        <br />History indexed by Envio HyperSync and refreshed every fifteen minutes; supply, queues and crowns read live from Monad.
+        <br />History indexed by Envio HyperSync and refreshed every minute; supply, queues and crowns read live from Monad.
       </p>
     </main>
   );

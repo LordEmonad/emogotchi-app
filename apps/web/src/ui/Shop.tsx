@@ -8,6 +8,8 @@ import { cue } from '../sound/cue';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Address, CatView, ClaimCheck, Collection, ItemView } from '@emo-pets/chain';
 import { ChainClient, CLAIM_REASON } from '@emo-pets/chain';
+import { ReadIssue, useRead } from './ReadIssue';
+import { useCatalogue } from './useCatalogue';
 import { Header } from './Header';
 import { ConnectModal } from './ConnectModal';
 import { SiteFooter } from './SiteFooter';
@@ -126,15 +128,13 @@ export function Shop() {
   const client = chainClient;
   const [wallet, setWallet] = useState<WalletState>(EMPTY_WALLET);
   const [modal, setModal] = useState(false);
-  const [items, setItems] = useState<ItemView[] | null>(null);
+  const { catalogue: items, loadCatalogue: loadItems, failed } = useCatalogue();
   // the pack is live once the shop holds all five at their ids under their names (items.ts `packCreated`)
   const packLive = useMemo(() => packCreated(new Map((items ?? []).map((it) => [it.id, it.name]))), [items]);
   const habibiLive = useMemo(() => HABIBI_ON && packCreated(new Map((items ?? []).map((it) => [it.id, it.name])), HABIBI_PACK), [items]);
   // the emo pack: both editions (18-24 paid, 25-31 the holders')
   const emoLive = useMemo(() => { const names = new Map((items ?? []).map((it) => [it.id, it.name])); return EMO_ON && packCreated(names, EMO_PACK) && packCreated(names, EMO_HOLDERS_PACK); }, [items]);
   const [images, setImages] = useState<Record<number, string>>({});
-  const [mine, setMine] = useState<Wallet | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   const connecting = useRef(false);
 
@@ -161,39 +161,35 @@ export function Shop() {
     try { setWallet(await connectWalletConnect(chainCfg.chain.id, chainCfg.rpcUrl)); setModal(false); }
     catch (e) { setWallet((w) => ({ ...w, status: 'idle', error: (e as Error).message || 'Connection was cancelled.' })); } finally { connecting.current = false; }
   };
-  const doDisconnect = () => { disconnect(); setWallet(EMPTY_WALLET); void revokeInjected(); setMine(null); };
+  const doDisconnect = () => { disconnect(); setWallet(EMPTY_WALLET); void revokeInjected(); };
   useEffect(() => { client?.setSigner(connected && wallet.address ? { provider: getProvider() as never, address: wallet.address as Address } : null); }, [client, connected, wallet.address]);
   useEffect(() => { const id = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 30000); return () => clearInterval(id); }, []);
 
-  // ---- the catalogue, and each item's picture, from the contract
-  const loadItems = useCallback(async () => {
-    if (!client || !shop) return;
-    try {
-      const list = await client.items();
-      setItems(list); setError(null);
-      for (const it of list) {
-        if (images[it.id]) continue;
-        void client.itemImage(it.id).then((svg) => setImages((m) => (m[it.id] ? m : { ...m, [it.id]: svg }))).catch(() => {});
-      }
-    } catch (e) { setError((e as Error).message); }
-  }, [client, shop, images]);
-  useEffect(() => { void loadItems(); const id = setInterval(() => void loadItems(), 30000); return () => clearInterval(id); }, [loadItems]);
+  // Image arrivals must not restart the catalogue poll. The client caches each picture.
+  useEffect(() => {
+    if (!client || !items) return;
+    let active = true;
+    for (const it of items) {
+      void client.itemImage(it.id).then(svg => {
+        if (active) setImages(m => m[it.id] ? m : { ...m, [it.id]: svg });
+      }).catch(() => {});
+    }
+    return () => { active = false; };
+  }, [client, items]);
 
   // ---- what the connected wallet has: its cats, its items, what each cat wears
-  const loadMine = useCallback(async () => {
-    if (!client || !connected || !wallet.address) { setMine(null); return; }
+  const readMine = useCallback(async (): Promise<Wallet> => {
     const who = wallet.address as Address;
-    try {
-      const cats = await client.petsOf(who);
-      const byCol = (col: Collection) => cats.filter((c) => c.col === col).map((c) => c.id);
-      const cols = client.collections;
-      const [held, ...wornBy] = await Promise.all([client.holdings(who), ...cols.map((col) => client.equippedMany(byCol(col), col))]);
-      const worn: Record<string, number[]> = {};
-      cols.forEach((col, i) => { for (const [id, w] of Object.entries(wornBy[i]!)) worn[petKey(col, Number(id))] = w; });
-      setMine({ cats, held, worn });
-    } catch (e) { setError((e as Error).message); }
-  }, [client, connected, wallet.address]);
-  useEffect(() => { void loadMine(); }, [loadMine]);
+    const active = client!;
+    const cats = await active.petsOf(who);
+    const byCol = (col: Collection) => cats.filter((c) => c.col === col).map((c) => c.id);
+    const cols = active.collections;
+    const [held, ...wornBy] = await Promise.all([active.holdings(who), ...cols.map((col) => active.equippedMany(byCol(col), col))]);
+    const worn: Record<string, number[]> = {};
+    cols.forEach((col, i) => { for (const [id, w] of Object.entries(wornBy[i]!)) worn[petKey(col, Number(id))] = w; });
+    return { cats, held, worn };
+  }, [client, wallet.address]);
+  const { data: mine, failed: walletFailed, retry: loadMine } = useRead(client && connected && wallet.address ? readMine : null);
 
   const card = (it: ItemView, sheet = false) => (
     <ItemCard key={it.id} item={it} svg={images[it.id] ?? null} now={now} connected={connected && !wrongChain} onConnect={() => setModal(true)} mine={mine} refresh={() => { void loadMine(); void loadItems(); }} sheet={sheet} />
@@ -232,17 +228,16 @@ export function Shop() {
       <main className="shop">
         <div className="lb-head">
           <h1>Item shop</h1>
-          {GRID
-            ? <p>Outfits, rooms and toys for every pet in your wallet. Every item lives on Monad, and 80% of every sale buys EMO and burns it. Tap an item to get it.</p>
-            : <p>Costumes, room themes and tools for the pets that live in your wallet. Every item goes on any pet, now or later, unless it says otherwise. Every item is added forever and never changed; its rules and its picture live on Monad. Paid items feed the same fire as everything else: 80% buys EMO and burns it.</p>}
+          <p>Outfits, rooms and toys for your pets. Check an item for its claim rules. The shop sets aside 80% of each sale to buy and burn EMO.</p>
         </div>
         <BurnBar />
         {wrongChain && <p className="lb-note">Switch your wallet to {chainCfg?.chain.name ?? 'Monad'} to claim.</p>}
-        {error && <p className="lb-note">{error}</p>}
-        {items === null && !error && !GRID && <p className="lb-note">Reading the shop from the contract…</p>}
+        {failed && <ReadIssue retry={loadItems}>Couldn’t load the shop.</ReadIssue>}
+        {walletFailed && <ReadIssue retry={loadMine}>Couldn’t load your items.</ReadIssue>}
+        {items === null && !failed && !GRID && <p className="lb-note">Reading the shop from the contract…</p>}
         {items && items.length === 0 && <p className="lb-note">Nothing in the shop yet.</p>}
-        {GRID && <ShopGrid items={items} images={images} held={mine?.held ?? null} wornCount={wornCount} groups={groups} features={features} groupOf={groupOf} renderCard={(it) => card(it, true)} holderState={holderState} />}
-        {!GRID && <>
+        {GRID && !failed && <ShopGrid items={items} images={images} held={mine?.held ?? null} wornCount={wornCount} groups={groups} features={features} groupOf={groupOf} renderCard={(it) => card(it, true)} holderState={holderState} />}
+        {!GRID && items && <>
         <nav className="shop-nav" aria-label="Sections">
           {EMO_ON && <a className="is-pack emo" href="#shop-emo"><span className="tag">New</span>The emo pack</a>}
           {HABIBI_ON && <a className="is-pack habibi" href="#shop-habibi"><span className="tag">New</span>The Habibi pack</a>}

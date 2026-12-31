@@ -8,7 +8,9 @@
  * Sahur's name. The seal is not shown: it is not live.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Address, CatView, ClaimCheck, ItemView } from '@emo-pets/chain';
+import type { Address, CatView, ClaimCheck } from '@emo-pets/chain';
+import { useCatalogue } from './useCatalogue';
+import { ReadIssue } from './ReadIssue';
 import { ChainClient, CLAIM_REASON } from '@emo-pets/chain';
 import { Header } from './Header';
 import { SiteFooter } from './SiteFooter';
@@ -50,14 +52,7 @@ export function HabibiPack() {
 
   // live once the shop holds all five at their ids under their names: read from the contract, so the page turns from
   // "Coming soon" to claims by itself the moment the create script has run
-  const [catalogue, setCatalogue] = useState<ItemView[] | null>(null);
-  const loadCatalogue = () => { void chainClient?.items().then(setCatalogue).catch(() => {}); };
-  useEffect(() => {
-    if (!chainClient || !chainCfg?.items) return;
-    loadCatalogue();
-    const id = setInterval(loadCatalogue, 30_000);   // how many are left moves as people claim
-    return () => clearInterval(id);
-  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const { catalogue, loadCatalogue, failed, pendingLabel } = useCatalogue();
   const live = packCreated(new Map((catalogue ?? []).map((it) => [it.id, it.name])), PACK);
   const onChain = (id: number) => catalogue?.find((it) => it.id === id) ?? null;
 
@@ -150,10 +145,10 @@ export function HabibiPack() {
     else setTimeout(falcon, 450);
   };
 
-  const status = live ? 'Live' : 'Coming soon';
+  const status = live ? 'Live' : pendingLabel;
   const claimLabel = (it: PackItem) => {
     const item = onChain(it.id);
-    if (!item) return { text: 'Coming soon', can: false };
+    if (!live || !item) return { text: pendingLabel, can: false };
     if (item.maxSupply && item.minted >= item.maxSupply) return { text: 'All claimed', can: false };
     if (!connected) return { text: 'Connect to claim', can: true };
     if (!pets) return { text: 'Looking in your wallet…', can: false };
@@ -173,8 +168,9 @@ export function HabibiPack() {
         {/* ---- hero ---- */}
         <section className="pack-hero">
           <div className="pack-hero-copy">
-            <span className="pack-eyebrow">New pack <b>{status}</b></span>
+            <span className="pack-eyebrow">Pack status <b>{status}</b></span>
             <h1>The Habibi pack</h1>
+            {failed && <ReadIssue retry={loadCatalogue}>Couldn’t check pack availability.</ReadIssue>}
             <p className="pack-lead">Five items for every pet: the keffiyeh, the bisht, the majlis, a darbuka and a falcon. Each one is drawn into your pet and plays out in its room. All five are free.</p>
             <div className="pack-facts">
               <div className="pack-fact"><strong>Free</strong><span>one of each per named pet</span></div>
@@ -361,7 +357,7 @@ export function HabibiPack() {
           <details><summary>Why does my pet need a name?</summary><p>So that one person cannot take all 1,001 in a single transaction. Naming a pet costs 10 MON, and 80% of it buys EMO and burns it. The inversebrah and Tung Tung Tung Sahur are free to mint.</p></details>
           <details><summary>Which pets can wear them?</summary><p>Every pet: Emogotchi cats, inversebrahs and Tung Tung Tung Sahurs, and any pet that comes later. One copy dresses every pet in your wallet.</p></details>
           <details><summary>Do they go with my other items?</summary><p>The keffiyeh goes with any outfit. The bisht is an outfit, so it replaces your pet’s other outfit while it is on. The majlis is a room, so it replaces your pet’s other room. The darbuka and the falcon change what Play and Pet do.</p></details>
-          <details><summary>When can I get them?</summary><p>{live ? 'Now, here and in the shop.' : 'Soon. They will appear here and in the shop the moment they exist on chain.'}</p></details>
+          <details><summary>When can I get them?</summary><p>{live ? 'Now, here and in the shop.' : pendingLabel}</p></details>
         </section>
       </main>
       <SiteFooter />

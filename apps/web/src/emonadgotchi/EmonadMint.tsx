@@ -152,15 +152,16 @@ export function EmonadMint() {
     switch (state) {
       case 'soon': return <button className={`${cls} is-soon`} disabled aria-disabled="true">Coming soon</button>;
       case 'connect': return <button className={cls} onClick={() => w.setModal(true)} disabled={w.wallet.status === 'connecting'}>{w.wallet.status === 'connecting' ? 'Connecting…' : 'Connect and mint'}</button>;
+      case 'error': return <button className={cls} onClick={m.retry}>Couldn’t check wallet · Try again</button>;
       case 'checking': return <button className={cls} disabled>Looking in your wallet…</button>;
-      case 'ready': return <button className={cls} onClick={() => void (preview && fake ? pretend() : m.mint())}>Mint Emonad · free</button>;
+      case 'ready': return <button className={cls} onClick={() => void (preview && fake ? pretend() : m.mint())}>Mint Emonad · gas only</button>;
       case 'sending': return <button className={cls} disabled>{w.wallet.kind === 'passkey' ? 'Minting…' : 'Minting · confirm in your wallet…'}</button>;
       case 'done': return <a className={cls} href={m.mintedId ? petHref('emonad', m.mintedId) : '/'}>He's yours{m.mintedId ? ` · #${m.mintedId}` : ''} → feed him</a>;
       case 'minted': return <a className={cls} href="/">You have yours already → go see him</a>;
     }
   };
   const note = state === 'done' || state === 'minted' ? 'One per wallet, forever. Do not let him starve.'
-    : 'Free to mint · no cap · one per wallet · every action free · naming him is 10 MON and 80% of it buys EMO and burns it.';
+    : 'One per wallet · Mint, care and revival cost gas only · Optional name or rename for 10 MON plus gas.';
   const open = state !== 'soon';
 
   return (
@@ -194,9 +195,9 @@ export function EmonadMint() {
             <div className="egm-offer">
               <p className="egm-hand egm-intro">he's the face of $EMO.</p>
               <p className="egm-hand egm-intro is-pink">nobody has ever fed him.</p>
-              <p className="egm-lede">Emonad lives in your wallet now. Free to mint, no cap, no allowlist, one per wallet. Feed him, wash him, play with him, put him to bed. All of it free. Everything about him, his picture included, lives on chain on Monad.</p>
+              <p className="egm-lede">Emonad lives in your wallet now. Free to mint, no cap, no allowlist, one per wallet. Feed him, wash him, play with him, put him to bed. You only pay gas for care. Everything about him, his picture included, lives on chain on Monad.</p>
               <ul className="egm-facts">
-                <li style={{ '--r': '-2deg' } as CSSProperties}><span>Price</span><b>Free</b></li>
+                <li style={{ '--r': '-2deg' } as CSSProperties}><span>Price</span><b>Gas only</b></li>
                 <li style={{ '--r': '1.5deg' } as CSSProperties}><span>Supply</span><b>No cap</b></li>
                 <li style={{ '--r': '-1deg' } as CSSProperties}><span>Per wallet</span><b>One</b></li>
                 <li style={{ '--r': '2deg' } as CSSProperties}><span>Chain</span><b>Monad</b></li>
@@ -229,7 +230,7 @@ export function EmonadMint() {
         {/* ---- the care ---- */}
         <section className="egm-sec">
           <div className="egm-head">
-            <Zine>Four meters.<br />All of it free.</Zine>
+            <Zine>Four meters.<br />You only pay gas for care.</Zine>
             <div className="egm-headside"><p className="egm-body-text">Food, clean, fun and energy. Each care fills its meter, and it drains over a day. He tells you what he needs. Gas is all you ever pay.</p></div>
           </div>
           <div className="egm-care">
@@ -257,7 +258,7 @@ export function EmonadMint() {
             <Print src={pic('shot-revive')} alt="Emonad back from the dead" tilt={-1.2} />
             <div className="egm-rowtext">
               <Zine>Or bring<br />him back.</Zine>
-              <p className="egm-body-text">The revive is free. The death stays on his record, forever.</p>
+              <p className="egm-body-text">Revival is optional and costs only gas. The death stays on his record.</p>
             </div>
           </div>
         </section>
@@ -314,7 +315,7 @@ export function EmonadMint() {
           <p className="egm-zine egm-80" data-slam="">80%</p>
           <div>
             <Zine>Name him.<br />Burn EMO.</Zine>
-            <p className="egm-body-text">The one thing that costs anything: a name is 10 MON, and 80% of it buys EMO and burns it on the spot. His name lives on chain and shows in every wallet and marketplace.</p>
+            <p className="egm-body-text">Naming or renaming costs 10 MON plus gas. The contract sets aside 80% to buy and burn EMO. His name lives on chain.</p>
           </div>
         </section>
 
@@ -322,10 +323,10 @@ export function EmonadMint() {
         <section className="egm-sec" id="how">
           <div className="egm-head"><Zine>How it works.</Zine></div>
           <ol className="egm-steps">
-            <li><span>1</span><div><b>Connect and mint.</b> One tap, one transaction, gas only. He arrives fresh, with a week before his clock starts.</div></li>
-            <li><span>2</span><div><b>Take care of him.</b> Food, clean, fun, energy. It never costs a thing.</div></li>
-            <li><span>3</span><div><b>Name him for 10 MON.</b> The only paid act, and 80% of it burns EMO.</div></li>
-            <li><span>4</span><div><b>Keep him alive.</b> Only hunger kills. The revive is free; the death stays on his record.</div></li>
+            <li><span>1</span><div><b>Connect and mint.</b> One tap, one transaction, gas only. His clock starts at his first care action or after seven days, whichever comes first.</div></li>
+            <li><span>2</span><div><b>Take care of him.</b> Feed him daily, wash him, play and put him to bed. You only pay gas.</div></li>
+            <li><span>3</span><div><b>Name him for 10 MON.</b> Names are optional. Gas applies.</div></li>
+            <li><span>4</span><div><b>Keep him alive.</b> Only hunger kills. Revival is optional and costs only gas. The death stays on his record.</div></li>
             <li><span>5</span><div><b>Dress him up.</b> Every item in the shop fits him, both packs too.</div></li>
             <li><span>6</span><div><b>Wear the crown.</b> The best kept wear it, live, in the wallet picture too.</div></li>
           </ol>

@@ -3,7 +3,7 @@
  * pages you could reach depended on which page you were standing on, and some routes appeared
  * nowhere at all.
  */
-import { marketplace } from '../links';
+
 import { chainCfg } from '../game/chain';
 
 export function SiteFooter({ extra }: { extra?: React.ReactNode }) {
@@ -20,7 +20,6 @@ export function SiteFooter({ extra }: { extra?: React.ReactNode }) {
         <a href="/leaderboard">Leaderboard</a>
         {chainCfg && <a href="/stats">Stats</a>}
         <a href="/faq">FAQ</a>
-        {marketplace() && <a href={marketplace()!} target="_blank" rel="noreferrer">OpenSea</a>}
         {explorer && <a href={explorer} target="_blank" rel="noreferrer">Contract</a>}
         {extra}
       </nav>

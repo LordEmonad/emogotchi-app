@@ -7,6 +7,8 @@
  */
 import { cue, type CueOpts, type Stop } from '../sound/cue';
 import type { PetRig, Dir, Costume } from '../pet/rig';
+import type { RoomHabits } from './habits';
+import type { RoomCare } from './visits';
 import { ASPECT, PROPS, loadEmoProps, loadStuntProps, type PropName } from './props';
 import { CAT_PAD, petBox, WALK_MAX, WALK_MIN, WORLD } from './world';
 
@@ -18,9 +20,10 @@ export type DirectorState = {
 };
 /** What the director does on its own between actions. An action asked for while one plays waits for it (a second or
  *  two) instead of being refused, so the page's buttons never go dead while the pet potters about. */
-const IDLE: ReadonlySet<string> = new Set(['wander', 'rumble']);
+const IDLE: ReadonlySet<string> = new Set(['wander', 'rumble', 'yawn']);
+export const isActing = (st: DirectorState) => (st.busy !== null && !IDLE.has(st.busy)) || st.queued > 0;
 const SILENT: Stop = () => {};
-export type ActionName = 'feed' | 'wash' | 'play' | 'poop' | 'clean' | 'sleep' | 'wake' | 'pet' | 'walk' | 'wander' | 'rumble' | 'tour' | 'die' | 'revive'
+export type ActionName = 'feed' | 'wash' | 'play' | 'poop' | 'clean' | 'sleep' | 'wake' | 'pet' | 'walk' | 'wander' | 'rumble' | 'yawn' | 'tour' | 'die' | 'revive'
   | 'screenshot' | 'slap' | 'squeeze' | 'burn'
   | 'tung'
   | 'kapparot'
@@ -347,6 +350,8 @@ export class Director {
   private pending = 0;
   private poopProp: Prop | null = null;
   private wanderTimer: ReturnType<typeof setTimeout> | null = null;
+  private habits: RoomHabits | null = null;
+  onRoomCare?: (action: RoomCare) => void;
   private destroyed = false;
   private sad = false;
   /** Called when a poop is scooped, so the game can update. */
@@ -418,7 +423,11 @@ export class Director {
       sfx: (name: string, o?: CueOpts) => this.sfx(name, o), voice: (mood: string, o?: CueOpts) => this.voice(mood, o),
     };
   }
-  yawn() { if (this.isBusy || this.st.sleeping) return Promise.resolve(); return this.run('wander', () => this.rig.yawn()); }
+  private get quietRoom() { return this.habits !== null && (document.hidden || reduceMotion()); }
+  yawn() {
+    if (this.isBusy || this.st.sleeping || this.st.dead || this.quietRoom) return Promise.resolve();
+    return this.run(this.habits ? 'yawn' : 'wander', () => this.rig.yawn());
+  }
 
   /** The rig, for tests and the dev panel. */
   get petRig() { return this.rig; }
@@ -429,10 +438,14 @@ export class Director {
   private set(patch: Partial<DirectorState>) { this.st = { ...this.st, ...patch }; for (const s of this.subs) s(); }
   get isBusy() { return this.st.busy !== null || this.pending > 0; }
   /** Busy with something that was asked for, not just idling about (a wander, a rumble): what the page's buttons wait on. */
-  get isActing() { return (this.st.busy !== null && !IDLE.has(this.st.busy)) || this.st.queued > 0; }
+  get isActing() { return isActing(this.st); }
 
   // ---- moods from the game ----
-  setSad(on: boolean) { this.sad = on; if (!this.isBusy) this.settleMood(); }
+  setSad(on: boolean) {
+    if (on !== this.sad) this.habits?.stop();
+    this.sad = on;
+    if (!this.isBusy) this.settleMood();
+  }
   setDirty(on: boolean) { this.rig.setDirty(on); }
   setCrown(on: boolean) { this.rig.setCrown(on); }
   setCostume(which: Costume | boolean | null) { this.rig.setCostume(which); }
@@ -454,28 +467,38 @@ export class Director {
   }
 
   // ---- the queue ----
-  private run(name: ActionName, fn: () => Promise<void>): Promise<void> {
+  private run(name: ActionName, fn: () => Promise<void>, source?: 'touch'): Promise<void> {
     // a dead cat only revives (the contract refuses everything else too)
     if (this.st.dead && name !== 'revive' && name !== 'die') return Promise.resolve();
     if (this.destroyed) return Promise.resolve();
     const idle = IDLE.has(name);
+    // A naming celebration uses the nuzzle too. Only learn a direct touch.
+    const observe = name !== 'pet' || source === 'touch' ? this.onRoomCare : undefined;
     this.pending += 1;
     if (!idle) this.set({ queued: this.st.queued + 1 });
     const job = async () => {
       this.pending -= 1;
       if (this.destroyed) return;
+      this.habits?.stop();
+      this.greeting?.cancel();
       this.set({ busy: name, queued: idle ? this.st.queued : this.st.queued - 1 });
       this.rig.busy = true;
       if (this.wanderTimer) { clearTimeout(this.wanderTimer); this.wanderTimer = null; }
-      if (this.rig.currentMood !== 'idle' && name !== 'wander') this.rig.setMood('idle');
+      if (this.rig.currentMood !== 'idle' && name !== 'wander' && !(this.st.sleeping && name === 'pet')) this.rig.setMood('idle');
       // a room taken down mid-action (the page moved on to another pet) lets go of whoever waits on it at once
-      try { await Promise.race([fn(), this.gone]); } catch (e) { console.error(`[emo-pets] ${name} failed`, e); }
+      let completed = false;
+      try { await Promise.race([fn(), this.gone]); completed = true; } catch (e) { console.error(`[emo-pets] ${name} failed`, e); }
       if (this.destroyed) return;
       this.rig.releaseAll();
       this.set({ busy: null });
       this.rig.busy = false;
       this.settleMood();
-      this.scheduleWander();
+      const caredFor = completed && this.habits && !this.st.sleeping && (name === 'pet' || name === 'feed' || name === 'play' || name === 'wash');
+      if (caredFor) {
+        this.habits?.caredFor(name === 'pet');
+        if (observe === this.onRoomCare) observe?.(name);
+      }
+      this.scheduleWander(caredFor ? rand(1200, 2100) : undefined);
     };
     this.queue = this.queue.then(job, job);
     return this.queue;
@@ -486,7 +509,10 @@ export class Director {
   private headPos() {
     const h = this.own?.tune?.head;
     if (h) return { x: this.st.x + (h[0] - 100) * this.S, y: this.B.top + (this.st.inTub ? SINK : 0) + h[1] * this.S };
-    return { x: this.st.x, y: this.B.top + (this.st.inTub ? SINK : 0) + 96 * this.S };
+    // His face is near the top of the log. The old cat anchor put the sponge
+    // over his mouth and sent the hearts straight through both eyes.
+    const face = this.rig.character === 'sahur' ? 48 : 96;
+    return { x: this.st.x, y: this.B.top + (this.st.inTub ? SINK : 0) + face * this.S };
   }
   /** Move the body across the floor: set the resting position now, animate the offset to zero. */
   private moveHost(toX: number, kf: (dx: number) => Keyframe[], opts: KeyframeAnimationOptions) {
@@ -519,7 +545,7 @@ export class Director {
       { transform: `translate(${dx}px, ${dy}px)`, offset: 0 }, { transform: `translate(${dx}px, ${dy}px)`, offset: 0.14, easing: 'linear' },
       { transform: 'translate(0, 0)', offset: 1 },
     ], { duration: ms, easing: 'linear' });
-    await this.rig.jump(ms);
+    await this.roomJump(ms);
     await p;
     await this.rig.land();
   }
@@ -554,7 +580,7 @@ export class Director {
     for (let i = 0; i < n; i++) {
       setTimeout(() => {
         if (this.destroyed) return;
-        const h = new Prop(this.L.front, 'heart', rand(22, 30)).place(from.x + rand(-40, 40), from.y - rand(10, 40));
+        const h = new Prop(this.L.front, 'heart', rand(22, 30)).place(clamp(from.x + rand(-40, 40), 36, WORLD.w - 36), from.y - rand(10, 40));
         const sway = rand(-22, 22);
         h.anim([
           { transform: 'translate(0,0) scale(0.4)', opacity: 0, offset: 0 }, { transform: `translate(${sway * 0.3}px,-18px) scale(1.05)`, opacity: 1, offset: 0.22, easing: 'ease-in-out' },
@@ -1123,6 +1149,46 @@ export class Director {
     });
   }
 
+  /** A tall pet in a hat would jump through the ceiling. Measure the visible
+   * headwear once at takeoff. When necessary, let it travel a little farther
+   * back into the room at the apex. The feet still clear the rim of the tub. */
+  private roomJump(ms: number, tub = false) {
+    let height = tub ? this.tubJump() : 46;
+    const launch = () => tub ? this.rig.superJump(ms, height) : this.rig.jump(ms);
+    const kit = this.rig.kit();
+    if (!this.habits || reduceMotion() || !kit.el.figure) return launch();
+    const box = this.L.cat.querySelector('.catbody')?.getBoundingClientRect();
+    if (!box?.height) return launch();
+
+    let top = this.rig.character === 'sahur' ? 13 : this.rig.character === 'r3tards' ? 44 : 0;
+    for (const piece of [kit.el.crown, kit.el.witchhat, kit.el.beanie, kit.el.keffiyeh, kit.el.pumpkin,
+      kit.el.kippah, kit.el.emohair, kit.el.zombiehead]) {
+      if (!piece) continue;
+      const css = getComputedStyle(piece);
+      if (css.visibility === 'hidden' || css.opacity === '0') continue;
+      const b = piece.getBoundingClientRect();
+      if (b.height) top = Math.min(top, (b.top - box.top) * 230 / box.height);
+    }
+    // The leap stretches the figure from the feet, and lifts the head another
+    // three units. Reserve room for the linework and the crown's idle motion.
+    const stretched = (212 - top) * 1.1;
+    const available = (WORLD.floor - 16) / this.S - 5;
+    // Shorten the arc first. The feet must rise at least 80 world units
+    // over the tub. Only scale the drawing if it still can't fit.
+    if (tub) height = Math.min(height, Math.max(80 / this.S, available - stretched));
+    const scale = (available - height) / stretched;
+    const flight = launch();
+    if (scale < 1) {
+      kit.one(kit.el.figure, [
+        { transform: 'scale(1)', offset: tub ? .12 : .14, easing: 'cubic-bezier(.2,.8,.4,1)' },
+        { transform: `scale(${scale})`, offset: tub ? .38 : .49 },
+        { transform: `scale(${scale})`, offset: tub ? .65 : .56, easing: 'ease-in' },
+        { transform: 'scale(1)', offset: tub ? .86 : 1 },
+      ], { composite: 'add', duration: ms });
+    }
+    return flight;
+  }
+
   /** The tub jump's height: a tall hat would hit the ceiling at the top of the leap, so it jumps less high; sahur stands 1.4x and his cap is already near the ceiling. */
   private tubJump() {
     const w = this.rig.wearing; const frog = this.rig.character === 'frog';
@@ -1151,7 +1217,7 @@ export class Director {
         { transform: `translateY(${-SINK}px)`, offset: 0 }, { transform: `translateY(${-SINK}px)`, offset: 0.64, easing: 'cubic-bezier(.5,0,.9,.5)' },
         { transform: 'translateY(0)', offset: 0.86 }, { transform: 'translateY(0)', offset: 1 },
       ], { duration: JUMP, composite: 'add' });
-      const jump = this.rig.superJump(JUMP, this.tubJump());
+      const jump = this.roomJump(JUMP, true);
       await wait(JUMP * 0.3);
       const back = new Prop(this.L.back, 'tubBack', TUB_W).place(cx, bottom);
       const front = new Prop(this.L.front, 'tubFront', TUB_W).place(cx, bottom);
@@ -1173,7 +1239,11 @@ export class Director {
       void bubbleLoop();
       await wait(500);
       const head = this.headPos();
-      const sponge = new Prop(this.L.front, 'sponge', 66).place(head.x + 64, head.y - 26);
+      // Keep the suds resting on the hair through the scrub. The narrower
+      // faces used to leave a strip of wall between the bubbles and the head.
+      const who = this.rig.character;
+      const scrubY = head.y + (who === 'r3tards' ? 19 : who === 'thiccums' || who === 'emonad' ? 14 : who === 'sahur' ? 8 : 0);
+      const sponge = new Prop(this.L.front, 'sponge', 66).place(head.x + 64, scrubY - 26);
       sponge.el.style.transformOrigin = '50% 50%';
       sponge.anim([{ transform: 'translateY(-50px) scale(0.6)', opacity: 0 }, { transform: 'translateY(0) scale(1)', opacity: 1 }], { duration: 300, easing: 'ease-out' });
       await wait(300);
@@ -1186,7 +1256,7 @@ export class Director {
         { transform: 'translate(-124px,-10px) rotate(-36deg)', offset: 0.5 }, { transform: 'translate(-70px,16px) rotate(-12deg)', offset: 0.75 },
         { transform: 'translate(0,0) rotate(0)', offset: 1 },
       ], { duration: 900, iterations: 3, easing: 'ease-in-out' });
-      const foam = new Prop(this.L.front, 'foam', 84).place(head.x - 6, head.y - 44);
+      const foam = new Prop(this.L.front, 'foam', 84).place(head.x - 6, scrubY - 44);
       foam.el.style.opacity = '0';
       foam.el.animate([{ opacity: 0, transform: 'scale(0.6)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 900, delay: 500, fill: 'forwards', easing: 'ease-out' });
       setTimeout(() => this.rig.setDirty(false), 900);
@@ -1215,7 +1285,7 @@ export class Director {
         { transform: `translateY(${SINK}px)`, offset: 0 }, { transform: `translateY(${SINK}px)`, offset: 0.12, easing: 'cubic-bezier(.2,.8,.4,1)' },
         { transform: 'translateY(0)', offset: 0.4 }, { transform: 'translateY(0)', offset: 1 },
       ], { duration: JUMP, composite: 'add' });
-      const jump2 = this.rig.superJump(JUMP, this.tubJump());
+      const jump2 = this.roomJump(JUMP, true);
       this.sfx('land', { delay: (JUMP * 0.86) / 1000 });
       this.droplets(5, cx - 30, waterY, 0.7); this.droplets(5, cx + 30, waterY, 0.7);
       await wait(JUMP * 0.4);
@@ -1531,7 +1601,7 @@ export class Director {
       this.sfx('dreidel.all'); this.voice('happy', { delay: 0.3 });
       gelt(10, (this.st.x + bodyX) / 2, 100);
       this.sparkles(4, bodyX, WORLD.floor - 60, 60);
-      await this.rig.jump(600);
+      await this.roomJump(600);
       this.hearts(3);
       await this.rig.hop();
       await wait(500);
@@ -1843,6 +1913,15 @@ export class Director {
     // ---- the pick-up pose, measured the same way: where the fretting hand gets to, down by the floor ----
     const downKeys = this.rig.pickUp(0);
     const hand = world(screenFrame(fret).toScreen(probe[0], probe[1]));
+    // When the log bends for the neck, his face reaches past the guitar.
+    // Reserve the space for his head and any hat while this pose is held.
+    let reach = 0;
+    for (const piece of root.querySelectorAll('#head, #crown, #witchhat, #beanie, #pumpkin, #keffiyeh')) {
+      const style = getComputedStyle(piece);
+      if (style.visibility === 'hidden' || style.opacity === '0') continue;
+      const b = piece.getBoundingClientRect();
+      if (b.width) reach = Math.max(reach, world({ x: b.right, y: b.top }).x - this.st.x);
+    }
     this.rig.unhold(downKeys);
     // ---- where it lands, and where the pet steps to so that its hand comes down on the neck ----
     const kx0 = this.L.front.getBoundingClientRect().width / WORLD.w || 1;
@@ -1852,8 +1931,8 @@ export class Director {
     // it lies the way it is played, neck to the right, clear of the pet; then the pet steps up behind it (as to a bowl) so
     // that, bent over it, its fretting hand comes down on the neck and the other on the body
     const step = offR + 16 + (grabU - LEFT) * kw - (hand.x - this.st.x);
-    const maxX = Math.min(WORLD.w - 4 - offR - 16 - (RIGHT - LEFT) * kw, WALK_MAX - Math.max(0, step));
-    if (ch === 'sahur' && this.st.x < 205) await this.walkTo(Math.min(205, maxX));   // (his bat goes down on his left)
+    const maxX = Math.min(WORLD.w - 4 - offR - 16 - (RIGHT - LEFT) * kw, WALK_MAX - Math.max(0, step), WORLD.w - 16 - reach - step);
+    if (ch === 'sahur' && this.st.x < 222) await this.walkTo(Math.min(222, maxX));
     if (this.st.x > maxX) await this.walkTo(maxX);
     if (this.destroyed) { outer.remove(); return; }
     this.rig.facing(1); this.set({ dir: 1 });
@@ -1887,9 +1966,17 @@ export class Director {
     if (!(await dropped.finished.then(() => !this.destroyed, () => false))) return;
     await wait(300);
     // ---- Sahur puts his bat down (it would be in the way of a guitar) ----
-    if (ch === 'sahur') { bat = await this.dropBat(); if (this.destroyed) return; }
+    const pickupX = this.st.x + step;
+    if (ch === 'sahur') {
+      // The guitar lands to his right but the bat needs room to his left.
+      // Take the first small step before putting it down, then finish the approach.
+      if (this.st.x < 222) await this.walkTo(222, 'creep');
+      if (this.destroyed) return;
+      bat = await this.dropBat();
+      if (this.destroyed) return;
+    }
     // ---- up to it, and down onto it: the fretting hand on its neck ----
-    await this.walkTo(this.st.x + step, 'creep');
+    await this.walkTo(pickupX, 'creep');
     if (this.destroyed) return;
     this.rig.facing(1); this.set({ dir: 1 });
     if (ch === 'sahur') this.rig.gaze();             // (his reach carries its own look)
@@ -3536,6 +3623,10 @@ export class Director {
   /** Stroke the cat from one side: it leans in, purrs, hearts. */
   pet(side: Dir, opts: { quick?: boolean } = {}) {
     if (this.isActing || this.st.dead) return Promise.resolve();
+    if (this.st.sleeping) return this.run('pet', async () => {
+      this.heartBeat(side, false, 1500, !reduceMotion());
+      await this.rig.sleepyNuzzle(side);
+    });
     if (this.petMove === 'kapparot' && !opts.quick) return this.run('pet', () => this.kapparot());
     if (this.petMove === 'falcon' && !opts.quick) return this.run('pet', () => this.falcon());
     if (this.petMove === 'selfie' && !opts.quick) return this.run('pet', () => this.selfie());
@@ -3548,11 +3639,11 @@ export class Director {
       this.rig.release('nuzzle', 400);
       this.rig.restFace(300);
       await wait(300);
-    });
+    }, opts.quick ? 'touch' : undefined);
   }
   /** Stomach growl (hungry). */
   rumble() {
-    if (this.isBusy || this.st.sleeping || this.st.dead) return Promise.resolve();
+    if (this.isBusy || this.st.sleeping || this.st.dead || this.quietRoom) return Promise.resolve();
     return this.run('rumble', () => this.rig.rumble());
   }
   walk(x: number) { return this.run('walk', () => this.walkTo(x)); }
@@ -3629,14 +3720,90 @@ export class Director {
   }
 
   // ---- wandering ----
+  /** Only the home page and the pet room opt in. Other stages keep their own choreography. */
+  setRoomHabits(habits: RoomHabits) {
+    this.habits = habits;
+    this.scheduleWander(rand(1250, 2450));
+  }
+  /** No action or sound. A return never touches care, wakes a sleeper, or
+   * delays the very first interaction. Keep the heart out of the eyes. */
+  welcomeBack(lastTouch: Dir | undefined, long: boolean, usual?: RoomCare) {
+    if (!this.habits || this.destroyed || this.isBusy || this.st.sleeping || this.st.dead || document.hidden) return;
+    const side = lastTouch ?? (this.st.x > WORLD.w / 2 ? -1 : 1);
+    const quiet = this.sad || this.habits.tired || this.habits.hungry;
+    const motion = !reduceMotion();
+    const ms = motion ? this.habits.welcome(side, long, this.st.x) : 1850;
+    if (motion) this.scheduleWander(ms, usual && !quiet ? { usual, side } : undefined);
+    this.heartBeat(side, long && !quiet, ms, motion);
+  }
+
+  private greeting: Animation | null = null;
+  private heartBeat(side: Dir, warm: boolean, ms: number, motion: boolean) {
+    this.greeting?.cancel();
+    const log = this.rig.character === 'sahur';
+    const head = this.headPos();
+    const x = clamp(head.x + side * (log ? 81 : 88), 30, WORLD.w - 30);
+    const thought = this.L.cat.querySelector('.thought[data-on="on"]');
+    const sameSide = thought?.getAttribute('data-side') === (side === 1 ? 'right' : 'left');
+    const y = (log ? this.B.top + 50 : head.y - 68) + (sameSide ? 47 : 0);
+    const h = new Prop(this.L.front, 'heart', warm ? 36 : 28, 'greeting').place(x, y);
+    const keys: Keyframe[] = motion ? [
+      { opacity: 0, transform: 'scale(.3)', offset: 0 },
+      { opacity: 1, transform: 'translateY(-7px) scale(1.14)', offset: .18 },
+      { opacity: 1, transform: 'translateY(-11px) scale(.93)', offset: .32 },
+      { opacity: 1, transform: `translateY(-15px) scale(${warm ? 1.21 : 1})`, offset: .47 },
+      { opacity: 1, transform: 'translateY(-22px) scale(.96)', offset: .67 },
+      { opacity: 0, transform: 'translateY(-47px) scale(.78)', offset: 1 },
+    ] : [{ opacity: 0 }, { opacity: 1, offset: .2 }, { opacity: 1, offset: .8 }, { opacity: 0 }];
+    const a = h.anim(keys, { id: 'recognition-heart', duration: ms * .66, delay: ms * .22, fill: 'backwards', easing: 'ease-in-out' });
+    this.greeting = a;
+    const clear = () => { h.el.remove(); if (this.greeting === a) this.greeting = null; };
+    a.finished.then(clear, clear);
+  }
+
+  setRoomNeeds(tired: boolean, hungry: boolean) {
+    if (!this.habits) return;
+    if (this.habits.tired !== tired || this.habits.hungry !== hungry) this.habits.stop();
+    this.habits.tired = tired;
+    this.habits.hungry = hungry;
+  }
+
   /** Autonomous wandering between actions; tests switch it off. */
   wanderEnabled = true;
-  private scheduleWander(ms = rand(4000, 8000)) {
+  private scheduleWander(ms = rand(4000, 8000), follow?: { usual: RoomCare; side: Dir }) {
     if (this.wanderTimer) clearTimeout(this.wanderTimer);
-    if (!this.wanderEnabled) return;
+    if (this.destroyed || !this.wanderEnabled) return;
+    const visit = this.onRoomCare;
     this.wanderTimer = setTimeout(() => {
       this.wanderTimer = null;
+      if (this.habits?.playing) {
+        this.habits.stop(false);
+        // Use this same timer for the second gesture. Care, a mood change,
+        // sleep or a room switch can interrupt either part of the greeting.
+        if (follow && visit === this.onRoomCare && !this.quietRoom && !this.isBusy && !this.st.sleeping && !this.st.dead) {
+          this.scheduleWander(this.habits.anticipate(follow.usual, follow.side, this.st.x));
+          return;
+        }
+        this.scheduleWander(this.habits.pause());
+        return;
+      }
       if (this.destroyed || !this.wanderEnabled || this.isBusy || this.st.sleeping || this.st.dead) { this.scheduleWander(); return; }
+      if (this.habits) {
+        if (this.quietRoom) { this.scheduleWander(); return; }
+        const x = this.st.x;
+        const dir = x < WALK_MIN + 90 ? 1 : x > WALK_MAX - 90 ? -1 : Math.random() < .5 ? -1 : 1;
+        const choice = this.habits.next(x);
+        if (choice === 'walk') {
+          const pace = this.habits.tired || this.habits.hungry ? 'creep' : 'walk';
+          const distance = pace === 'creep' ? rand(40, 78) : rand(75, 158);
+          const margin = this.habits.walkMargin;
+          const to = clamp(x + dir * distance, WALK_MIN + margin, WALK_MAX - margin);
+          void this.run('wander', () => this.walkTo(to, pace));
+        } else {
+          this.scheduleWander(this.habits.play(choice, dir, x));
+        }
+        return;
+      }
       const r = Math.random();
       if (r < 0.5) {
         const to = clamp(this.st.x + (Math.random() < 0.5 ? -1 : 1) * rand(70, 190), WALK_MIN, WALK_MAX);
@@ -3651,6 +3818,8 @@ export class Director {
 
   destroy() {
     this.destroyed = true;
+    this.habits?.stop(false);
+    this.greeting?.cancel();
     this.heldGuitar?.(); this.heldGuitar = null;
     this.heldPhone?.(); this.heldPhone = null;
     this.leave();

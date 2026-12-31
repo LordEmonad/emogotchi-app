@@ -1,5 +1,7 @@
 import { cue } from '../sound/cue';
-import { useEffect, useRef, useState } from 'react';
+import { useRead, ReadIssue } from './ReadIssue';
+import { mintedPetId, transactionMessage } from './mintResult';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Header } from './Header';
 import { SiteFooter } from './SiteFooter';
 import { ConnectModal } from './ConnectModal';
@@ -36,7 +38,7 @@ const COPY = {
   frok: {
     eyebrow: 'The second pet · Inversegotchi',
     h1: ['Meet inversebrah.', 'Mint him free.'],
-    lede: 'A frok who lives in your wallet, on Monad. One per wallet, free, no cap, no allowlist. Feed him, wash him, play with him, put him to bed; screenshot him, slap him, squeeze him, set him on fire. All of it free. Everything about him, his picture included, lives on chain.',
+    lede: 'A frok who lives in your wallet, on Monad. One per wallet, free, no cap, no allowlist. Feed him, wash him, play with him, put him to bed; screenshot him, slap him, squeeze him, set him on fire. You only pay gas for care. Everything about him, his picture included, lives on chain.',
     cap: 'Tap him. He can take it.',
     reel: (d) => [
       () => d.screenshot(),
@@ -64,7 +66,7 @@ const COPY = {
   sahur: {
     eyebrow: 'The third pet · Tung Tung Tung Sahuragotchi',
     h1: ['Meet Tung Tung Tung Sahur.', 'Mint him free.'],
-    lede: 'The number-one AI-made character, living in your wallet on Monad. One per wallet, free, no cap, no allowlist. Feed him, wash him, play with him, put him to bed, and let him do the one thing he does: tung tung tung. All of it free. Everything about him, his picture included, lives on chain.',
+    lede: 'The number-one AI-made character, living in your wallet on Monad. One per wallet, free, no cap, no allowlist. Feed him, wash him, play with him, put him to bed, and let him do the one thing he does: tung tung tung. You only pay gas for care. Everything about him, his picture included, lives on chain.',
     cap: 'Tap him. Or wait for the knocking.',
     reel: (d) => [
       () => d.tung(),
@@ -89,7 +91,7 @@ const COPY = {
   ...(__THICCUMS__ ? { thiccums: {
     eyebrow: 'The fourth pet · Thiccumsgotchi',
     h1: ['Meet Thiccums.', 'Mint him free.'] as [string, string],
-    lede: 'Thiccums the Seal, the $THICCUMS mascot, living in your wallet on Monad. One per wallet, free, no cap, no allowlist. Feed him, wash him, play with him, put him to bed, and bounce that butt. All of it free. Everything about him, his picture included, lives on chain.',
+    lede: 'Thiccums the Seal, the $THICCUMS mascot, living in your wallet on Monad. One per wallet, free, no cap, no allowlist. Feed him, wash him, play with him, put him to bed, and bounce that butt. You only pay gas for care. Everything about him, his picture included, lives on chain.',
     cap: 'Tap him. Watch it bounce.',
     reel: (d: Director) => {
       const bounce = () => (d.own as { bounce?(): Promise<void> } | null)?.bounce?.() ?? Promise.resolve();
@@ -130,7 +132,7 @@ function showreel(d: Director, acts: (() => Promise<unknown>)[], alive: () => bo
 
 const PORTRAITS: NftState[] = ['content', 'happy', 'hungry', 'grubby', 'bored', 'sleepy', 'sleeping', 'sad', 'dead'];
 
-type Status = 'soon' | 'connect' | 'checking' | 'ready' | 'minted' | 'sending' | 'done';
+type Status = 'error' | 'soon' | 'connect' | 'checking' | 'ready' | 'minted' | 'sending' | 'done';
 
 /** The page's own wallet connection, like the claim page's: one for the page however many pets it mints. */
 export function useMintWallet() {
@@ -168,55 +170,49 @@ export type MintWallet = ReturnType<typeof useMintWallet>;
 /** One pet's mint: has this wallet minted, how many exist (every 15 s), and the transaction. */
 export function useMintPet(pet: MintPet, w: MintWallet, d: Director | null) {
   const live = hasPet(pet) && !!chainClient;
-  const [hasMinted, setHasMinted] = useState<boolean | null>(null);
-  const [status, setStatus] = useState<Status>(live ? 'connect' : 'soon');
+  const { connected, wallet, wrongChain } = w;
+  const address = connected ? wallet.address as Address : undefined;
+  const [transaction, setTransaction] = useState<'sending' | 'done' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mintedId, setMintedId] = useState<number | null>(null);
-  const [minted, setMinted] = useState<number | null>(null);   // how many exist
-  const { connected, wallet, wrongChain } = w;
-  useEffect(() => { if (!connected) setHasMinted(null); }, [connected]);
+  const account = useRef(address);
   useEffect(() => {
-    if (!live || !chainClient) return;
-    const client = chainClient;
-    let alive = true;
-    const tick = async () => {
-      try {
-        const [t, m] = await Promise.all([client.totals(pet), connected && wallet.address ? client.hasMinted(wallet.address as Address, pet) : Promise.resolve(null)]);
-        if (!alive) return;
-        setMinted(t.totalSupply); setHasMinted(m);
-      } catch { /* the next tick */ }
-    };
-    void tick();
-    const id = setInterval(() => void tick(), 15000);
-    return () => { alive = false; clearInterval(id); };
-  }, [live, connected, wallet.address, pet]);
-  useEffect(() => {
-    if (!live) return setStatus('soon');
-    if (status === 'sending' || status === 'done') return;
-    if (!connected) return setStatus('connect');
-    if (hasMinted === null) return setStatus('checking');
-    setStatus(hasMinted ? 'minted' : 'ready');
-  }, [live, connected, hasMinted, status]);
+    account.current = address;
+    setTransaction(null); setMintedId(null); setError(null);
+  }, [address, pet]);
+
+  const read = useCallback(async () => {
+    const client = chainClient!;
+    const [totals, hasMinted] = await Promise.all([
+      client.totals(pet), address ? client.hasMinted(address, pet) : null,
+    ]);
+    return { minted: totals.totalSupply, hasMinted };
+  }, [address, pet]);
+  const { data, failed, retry } = useRead(live ? read : null, 15_000);
+  const status: Status = !live ? 'soon' : transaction ?? (!address ? 'connect'
+    : failed ? 'error' : !data ? 'checking' : data.hasMinted ? 'minted' : 'ready');
+
   const mint = async () => {
-    if (!chainClient || !wallet.address) return;
-    setStatus('sending'); setError(null);
+    if (!chainClient || !address || status !== 'ready') return;
+    setTransaction('sending'); setError(null);
     cue('tx.ask');
     try {
       if (wrongChain && chainCfg) await ensureChain(chainCfg.chain.id, chainCfg.chain.name, chainCfg.rpcUrl, chainCfg.explorer);
-      await chainClient.mint(pet);
-      const mine = await chainClient.catsOf(wallet.address as Address, pet);
-      setMintedId(mine.length ? Math.max(...mine.map((c) => c.id)) : null);
-      setHasMinted(true);
-      setStatus('done');
+      const hash = await chainClient.mint(pet);
+      if (account.current !== address) return;
+      setTransaction('done');
       cue('mint');
       void d?.pet(1);
+      const id = await mintedPetId(hash, pet, address);
+      if (account.current === address) setMintedId(id);
     } catch (e) {
+      if (account.current !== address) return;
       cue('tx.fail');
-      setError((e as Error).message);
-      setStatus('ready');
+      setError(transactionMessage(e));
+      setTransaction(null);
     }
   };
-  return { live, status, error, mintedId, minted, mint };
+  return { live, status, error, mintedId, minted: data?.minted ?? null, mint, retry };
 }
 export type MintPetState = ReturnType<typeof useMintPet>;
 
@@ -224,18 +220,20 @@ export type MintPetState = ReturnType<typeof useMintPet>;
 export function MintButton({ pet, m, w }: { pet: MintPet; m: MintPetState; w: MintWallet }) {
   const P = PETS[pet];
   switch (m.status) {
+    case 'error': return <ReadIssue retry={m.retry}>Couldn’t check this wallet.</ReadIssue>;
     case 'soon': return <button className="btn btn-pink btn-lg mint-btn" disabled aria-disabled="true">Coming soon</button>;
     case 'connect': return <button className="btn btn-pink btn-lg mint-btn" onClick={() => w.setModal(true)} disabled={w.wallet.status === 'connecting'}>{w.wallet.status === 'connecting' ? 'Connecting…' : 'Connect and mint'}</button>;
     case 'checking': return <button className="btn btn-pink btn-lg mint-btn" disabled>Looking in your wallet…</button>;
-    case 'ready': return <button className="btn btn-pink btn-lg mint-btn" onClick={() => void m.mint()}>Mint {P.one} · free</button>;
+    case 'ready': return <button className="btn btn-pink btn-lg mint-btn" onClick={() => void m.mint()}>Mint {P.one} · gas only</button>;
     case 'sending': return <button className="btn btn-pink btn-lg mint-btn" disabled>{w.wallet.kind === 'passkey' ? 'Minting…' : 'Minting · confirm in your wallet…'}</button>;
     case 'done': return <a className="btn btn-pink btn-lg mint-btn" href={m.mintedId ? petHref(pet, m.mintedId) : '/'}>He's yours{m.mintedId ? ` · #${m.mintedId}` : ''} → take care of him</a>;
     case 'minted': return <a className="btn btn-pink btn-lg mint-btn" href="/">You have yours already → go see him</a>;
   }
 }
-export const noteFor = (m: MintPetState) => m.status === 'soon' ? 'Free to mint · one per wallet · every action free · naming him is 10 MON and 80% of it buys EMO and burns it.'
-  : m.status === 'minted' ? 'One per wallet, forever. Yours is waiting on the home page.'
-  : `Free to mint · one per wallet · every action free${m.minted !== null ? ` · ${m.minted.toLocaleString()} minted so far` : ''}.`;
+export const noteFor = (m: MintPetState) => m.status === 'minted' || m.status === 'done'
+  ? 'One mint per wallet. Check your pets to see who’s home.'
+  : 'One per wallet · Mint, care and revival cost gas only' +
+    (m.minted !== null ? ' · ' + m.minted.toLocaleString() + ' minted' : '');
 
 /** One pet's mint page: /mint for inversebrah, /tung for Sahur (his contractURI link too). Two pages, not one, so each has its own link card. */
 export function Mint({ pet = 'frok' }: { pet?: MintPet }) {
@@ -278,18 +276,18 @@ export function Mint({ pet = 'frok' }: { pet?: MintPet }) {
         <section className="features" aria-label="The offer">
           <div className="feature">
             <span className="feature-ico"><Icon name="heart" size={40} /></span>
-            <h3>Free. All of it.</h3>
-            <p>The mint is free and so is every bit of care, every stunt, and even bringing him back from the dead. Gas is all you ever pay. One {P.one} per wallet, forever.</p>
+            <h3>Gas only for care</h3>
+            <p>Minting, care, stunts and revival cost only gas. You can mint one {P.one} per wallet.</p>
           </div>
           <div className="feature">
             <span className="feature-ico"><Icon name="flame" size={40} /></span>
-            <h3>Naming him burns EMO</h3>
-            <p>The one thing that costs anything: a name is 10 MON, and 80% of it buys EMO and burns it on the spot. The name lives on chain and shows in every wallet and marketplace.</p>
+            <h3>Give him a name</h3>
+            <p>Naming or renaming costs 10 MON plus gas. The contract sets aside 80% to buy and burn EMO. His name lives on chain.</p>
           </div>
           <div className="feature">
             <span className="feature-ico"><Icon name="grave" size={40} /></span>
             <h3>Same rules as the cat</h3>
-            <p>Four meters, a poop every meal, naps, a crown for the best kept, and death after two days without food. His picture in your wallet changes with his mood. Streaks are recorded on chain.</p>
+            <p>Four meters, a poop every meal, naps and a crown for the best kept. A full meal gives you 48 hours to feed him again. His picture in your wallet changes with his mood. Streaks are recorded on chain.</p>
           </div>
         </section>
 
@@ -334,11 +332,11 @@ export function Mint({ pet = 'frok' }: { pet?: MintPet }) {
         <section className="how" aria-label="How it works">
           <h2>How it works</h2>
           <ol className="steps">
-            <li><span className="step-n">1</span><div><b>Connect and mint.</b> One tap, one transaction, gas only. He arrives fresh with a week before his clock starts.</div></li>
-            <li><span className="step-n">2</span><div><b>Take care of him.</b> Food, clean, fun, energy. He tells you what he needs, and it never costs a thing.</div></li>
+            <li><span className="step-n">1</span><div><b>Connect and mint.</b> One tap, one transaction, gas only. His clock starts at his first care action or after seven days, whichever comes first.</div></li>
+            <li><span className="step-n">2</span><div><b>Take care of him.</b> Feed him daily, wash him, play and put him to bed. You only pay gas.</div></li>
             <li><span className="step-n">3</span><div><b>{C.stuntsStep.split('. ')[0]}.</b> {C.stuntsStep.split('. ').slice(1).join('. ')}</div></li>
-            <li><span className="step-n">4</span><div><b>Name him for 10 MON.</b> The only paid act, and 80% of it burns EMO.</div></li>
-            <li><span className="step-n">5</span><div><b>Keep him alive.</b> Only hunger kills. If he dies, the revive is free, but the death stays on his record.</div></li>
+            <li><span className="step-n">4</span><div><b>Name him for 10 MON.</b> Names are optional. Gas applies.</div></li>
+            <li><span className="step-n">5</span><div><b>Keep him alive.</b> Only hunger kills. Revival is optional and costs only gas. The death stays on his record.</div></li>
             <li><span className="step-n">6</span><div><b>Dress him up.</b> Every item in the shop fits him{pet === 'frok' ? '. The emo hair is his first.' : pet === 'sahur' ? ', and the Backrooms is his room.' : __THICCUMS__ ? ', the packs too: every one is drawn on him.' : ''}</div></li>
           </ol>
         </section>

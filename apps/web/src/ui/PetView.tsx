@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon';
+import './room.css';
 import type { PropName } from '../scene/props';
-import type { DirectorState } from '../scene/director';
+import { isActing, type DirectorState } from '../scene/director';
 import { MON_TO_NAME, MON_TO_REVIVE, TIME_SCALE, DAY, clockOf, dayOf, type Game, type PaidAction, type Stunt, need } from '../game/state';
 import type { Character } from '../pet/Pet';
 import { PETS, collectionOf, petHref } from '../pets';
@@ -57,7 +58,7 @@ type Props = {
   live?: boolean;
 };
 
-const BUSY_MOOD: Record<string, string> = { feed: 'eating', wash: 'bathing', play: 'playing', poop: 'busy…', clean: 'relieved', pet: 'purring', wake: 'waking up', walk: 'wandering', wander: 'wandering', rumble: 'hungry', sleep: 'dozing off', tour: 'showing off', die: 'fading…', revive: 'coming back', screenshot: 'posing', slap: 'slapped', squeeze: 'squeezed', burn: 'on fire', tung: 'tung tung tung', ...(__THICCUMS__ ? { show: 'bouncing' } : {}) };
+const BUSY_MOOD: Record<string, string> = { feed: 'eating', wash: 'bathing', play: 'playing', poop: 'busy…', clean: 'relieved', pet: 'nuzzling', yawn: 'yawning', wake: 'waking up', walk: 'wandering', wander: 'wandering', rumble: 'hungry', sleep: 'dozing off', tour: 'showing off', die: 'fading…', revive: 'coming back', screenshot: 'posing', slap: 'slapped', squeeze: 'squeezed', burn: 'on fire', tung: 'tung tung tung', ...(__THICCUMS__ ? { show: 'bouncing' } : {}) };
 const NEED_MOOD: Record<NonNullable<ReturnType<typeof need>>, string> = { food: 'hungry', clean: 'grubby', fun: 'bored', energy: 'sleepy', poop: 'grossed out' };
 
 export function PetView({ stage, g, d, name, onName, act, tabs = [], activeId = null, onTab, all, onAll, onShare, onSend, onSendItem, shareNote = null, pending = null, stuck = null, locked = false, live = false, items = [], kapparot, falcon, selfie, shopHref, character = 'cat', owner }: Props) {
@@ -67,16 +68,16 @@ export function PetView({ stage, g, d, name, onName, act, tabs = [], activeId = 
   const thicc = __THICCUMS__ && character === 'thiccums';
   const free = PETS[col].free;                       // inversebrah's and Sahur's care is gas only; the cat's is 1 MON
   const PET = PETS[col].kind;                        // in copy he is a frok, never a frog
-  const he = PETS[col].he;
-  const cost = free ? 'free' : undefined;
+  const cost = free ? 'gas only' : undefined;
   // the buttons wait for an action (and for a transaction), never for the pet's own pottering about: an action asked for
   // while it wanders plays as soon as it stops (director.isActing)
-  const busy = locked || (d.busy !== null && d.busy !== 'wander' && d.busy !== 'rumble') || d.queued > 0;
+  const busy = locked || isActing(d);
   const every = all?.on ? all.counts : null;
   const dead = !g.alive;
   const n = need(g);
   const avg = (g.stats.food + g.stats.clean + g.stats.fun + g.stats.energy) / 4;
-  const mood = dead ? 'gone' : g.sleeping ? 'sleeping' : d.busy ? (BUSY_MOOD[d.busy] ?? 'busy') : n ? NEED_MOOD[n] : avg > 78 ? 'happy' : avg > 55 ? 'content' : 'meh';
+  const activity = d.busy === 'pet' && character === 'cat' ? 'purring' : d.busy ? BUSY_MOOD[d.busy] ?? 'busy' : null;
+  const mood = dead ? 'gone' : g.sleeping ? 'sleeping' : activity ?? (n ? NEED_MOOD[n] : avg > 78 ? 'happy' : avg > 55 ? 'content' : 'meh');
   const day = dayOf(g.t);
 
   // The name field belongs to the pet it was opened for: on another pet it is closed (a name being typed was for the
@@ -85,7 +86,13 @@ export function PetView({ stage, g, d, name, onName, act, tabs = [], activeId = 
   const petId = `${col}:${activeId ?? ''}`;
   const [editingFor, setEditingFor] = useState<string | null>(null);
   if (editingFor !== null && editingFor !== petId) setEditingFor(null);   // switched away: coming back finds it closed
-  const editing = editingFor === petId;
+  const editing = !dead && editingFor === petId;
+  const nameButton = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  useLayoutEffect(() => {
+    if (wasEditing.current && !editing) nameButton.current?.focus({ preventScroll: true });
+    wasEditing.current = editing;
+  }, [editing]);
   const setEditing = (on: boolean) => setEditingFor(on ? petId : null);
   const [draft, setDraft] = useState('');
   // ?name=1 (Emotown's gate notice links here: "Name your pet"): open the name field once it can be edited, on the pet
@@ -96,165 +103,182 @@ export function PetView({ stage, g, d, name, onName, act, tabs = [], activeId = 
     if (live && !dead && !locked && !name) { askedName.current = false; setDraft(''); setEditingFor(`${col}:${activeId}`); }
   }, [live, dead, locked, name, activeId, col]);
   const bytes = (s: string) => new TextEncoder().encode(s).length;
+  const tooLong = bytes(draft.trim()) > 32;
   const valid = (s: string) => s.trim().length > 0 && bytes(s.trim()) <= 32 && s.trim() !== name;
-  const commit = () => { const next = draft.trim(); if (!valid(next)) return; setEditing(false); onName(next); };
+  const commit = () => { const next = draft.trim(); if (dead || locked || !valid(next)) return; setEditing(false); onName(next); };
 
   return (
     <main className="petview">
       {tabs.length > 1 && <PetTabs tabs={tabs} activeKey={petId} allOn={!!all?.on} all={all ? { total: all.counts.total, onAll } : undefined} onTab={onTab} label={new Set(tabs.map((t) => t.col)).size > 1 ? 'Your pets' : `Your ${PET}s`} />}
-      <div className={`shell ${dead ? 'is-dead' : ''}`}>{stage}</div>
-      {pending && <p className={`pending-line ${locked ? '' : 'is-info'}`} aria-live="polite">{pending}</p>}
-      {stuck && (
-        <div className="stuck-line" role="alert">
-          <p>Your wallet hasn’t answered. Some wallets open without showing the request — bring it to the front and look, or give up and try again.</p>
-          <div className="stuck-actions">
-            {stuck.onOpenWallet && <button className="btn btn-sm btn-pink" onClick={stuck.onOpenWallet}>Open my wallet</button>}
-            <button className="btn btn-sm btn-ghost" onClick={stuck.onGiveUp}>Give up</button>
-          </div>
-          <p className="stuck-hint">If it keeps happening, open <b>emogotchi.emonad.lol</b> inside your wallet’s own browser instead — that path doesn’t use WalletConnect at all.</p>
+      <div className="room-layout">
+        <div className={`shell ${dead ? 'is-dead' : ''}`}>
+          {stage}
+          {!live && <span className="room-demo">Demo · No transactions</span>}
         </div>
-      )}
-
-      <div className="nameplate">
-        {editing ? (
-          <span className="name-edit">
-            <input className="name-input" autoFocus value={draft} maxLength={32} placeholder={`Name your ${PET}`} onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') commit(); if (e.key === 'Escape') setEditing(false); }} />
-            <button className="name-ok" onMouseDown={(e) => e.preventDefault()} onClick={commit} disabled={!valid(draft)} title={bytes(draft.trim()) > 32 ? 'Too long: names are 32 bytes on chain' : undefined}>Name it · {MON_TO_NAME} MON</button>
-            <button className="name-cancel" onMouseDown={(e) => e.preventDefault()} onClick={() => setEditing(false)}>✕</button>
-          </span>
-        ) : (
-          <button className="name-btn" onClick={() => { setDraft(name); setEditing(true); }} disabled={dead || locked} title={name ? `Rename · ${MON_TO_NAME} MON` : `Name your ${PET} · ${MON_TO_NAME} MON`}>
-            {name || <span className="name-empty">{locked ? 'Unnamed' : `Name your ${PET}`}</span>}{!locked && <span className="name-pen" aria-hidden>✎</span>}{!name && !locked && <span className="name-cost">{MON_TO_NAME} MON</span>}
-          </button>
-        )}
-        <span className="name-sep">·</span>
-        <span className="name-day tnum" title={live ? `Days since this ${PET}'s clock started` : `Demo clock: one day passes every ${Math.round(DAY / TIME_SCALE / 60)} minutes`}>{dead && g.diedOnDay ? `Died on day ${g.diedOnDay}` : live ? `Day ${day}` : `Day ${day} · ${clockOf(g.t)}`}</span>
-        <span className="name-sep">·</span>
-        <span className={`name-mood mood-${mood.replace(/[\s…]/g, '-')}`}>{mood}</span>
-        {owner && <><span className="name-sep">·</span><a className="name-owner" href={owner.href} title="Their profile">{owner.label}</a></>}
-        {!dead && character === 'cat' && g.record.deaths === 0 && <span className="name-mood is-pristine" title="Deaths are counted on the cat, on chain, forever. This one has none.">never died</span>}
-        {!dead && items.length > 0 && (<>
-          <span className="name-sep">·</span>
-          <ItemsMenu items={items} busy={busy} pet={PET} many={PETS[col].many} shopHref={live ? shopHref : undefined} />
-        </>)}
-        {items.length === 0 && shopHref && live && !dead && (<>
-          <span className="name-sep">·</span>
-          <a className="outfit-link" href={shopHref}>Items</a>
-        </>)}
-      </div>
-
-      {/* keyed by the pet: switching to a pet with fuller meters is not a meter going up (no "just cared for" bump) */}
-      <section key={petId} className={`grid grid-cols-4 gap-2 sm:gap-3 ${dead ? 'meters-dead' : ''}`}>
-        <Meter icon="bowl" label="Food" v={g.stats.food} />
-        <Meter icon="sponge" label="Clean" v={g.stats.clean} />
-        <Meter icon="yarn" label="Fun" v={g.stats.fun} />
-        <Meter icon="moon" label="Energy" v={g.stats.energy} />
-      </section>
-
-      {dead ? (<>
-        <section className="revive">
-          <div className="revive-text">
-            <b>{name || (character === 'cat' ? 'Your Emogotchi' : PETS[col].one)} is gone.</b>
-            <span>{he === 'he' ? 'He' : 'It'} went a whole day with no food and nobody came. A ghost in your wallet is not a good look.</span>
+        <div className="room-panel">
+          <div className="nameplate">
+            <div className="room-meta">
+              <span className="name-day tnum" title={live ? `Days since this ${PET}'s clock started` : 'Demo clock'}>
+                {dead && g.diedOnDay ? `Died on day ${g.diedOnDay}` : live ? `Day ${day}` : `Day ${day} · ${clockOf(g.t)}`}
+              </span>
+              <span className={`name-mood mood-${mood.replace(/[\s…]/g, '-')}`}>{mood}</span>
+              {owner && <a className="name-owner" href={owner.href} title="Owner profile">{owner.label}</a>}
+              {!dead && items.length > 0 && <ItemsMenu items={items} busy={busy} pet={PET} many={PETS[col].many} shopHref={live ? shopHref : undefined} />}
+              {!dead && !items.length && shopHref && live && <a className="outfit-link" href={shopHref}>Items</a>}
+            </div>
+            {editing ? (
+              <form className="name-edit" onSubmit={e => { e.preventDefault(); commit(); }}>
+                <input className="name-input" autoFocus value={draft} maxLength={32} placeholder={`Name your ${PET}`} aria-label={`Name your ${PET}`}
+                  aria-invalid={tooLong} aria-describedby={tooLong ? 'name-limit' : undefined}
+                  onChange={e => setDraft(e.target.value)} onKeyDown={e => {
+                    if (e.key === 'Escape' && !e.nativeEvent.isComposing) setEditing(false);
+                  }} />
+                <button type="submit" className="name-ok" disabled={locked || !valid(draft)}>{name ? 'Rename' : 'Name'} · {MON_TO_NAME} MON</button>
+                <button type="button" className="name-cancel" onClick={() => setEditing(false)} aria-label="Cancel name change">✕</button>
+                {tooLong && <small id="name-limit" role="alert">Names can use up to 32 bytes. Try fewer characters or emoji.</small>}
+              </form>
+            ) : (
+              <div className="room-identity">
+                <h1><bdi>{name || PETS[col].brand}</bdi>{activeId != null && <small> #{activeId}</small>}</h1>
+                {!dead && !locked && (
+                  <button className="name-btn" ref={nameButton} onClick={() => { setDraft(name); setEditing(true); }}
+                    aria-label={`${name ? 'Rename' : 'Name'} your ${PET} for ${MON_TO_NAME} MON plus gas`}>
+                    <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M3 13 13.7 2.3a1.5 1.5 0 0 1 2.1 0l1.9 1.9a1.5 1.5 0 0 1 0 2.1L7 17l-5 1zM12 4l4 4"/>
+                    </svg>
+                    {name ? 'Rename' : 'Name'} <span className="name-cost">{MON_TO_NAME} MON</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
-          <button className="btn btn-pink btn-lg revive-btn" onClick={() => act('revive')} disabled={busy}>
-            <Icon name="flame" size={22} /> {free ? 'Revive · free' : `Revive · ${MON_TO_REVIVE.toLocaleString()} MON`}
-          </button>
-          <span className="revive-fine">{free ? 'Comes back with every meter at 60, for nothing but gas; the death stays on his record forever.' : 'Comes back with every meter at 60. Half of the MON buys EMO and burns it; the death stays on its record forever.'}</span>
-        </section>
-        <section className="record" aria-label="Lifetime record">
-          <span className="record-title">On chain forever</span>
-          <Stat n={g.record.feeds} l="feeds" /><Stat n={g.record.washes} l="washes" /><Stat n={g.record.plays} l="plays" /><Stat n={g.record.naps} l="naps" />
-          <Stat n={g.record.cleanups} l="cleanups" /><Stat n={g.record.pets} l="pets" /><Stat n={g.record.deaths} l="deaths" /><Stat n={g.burnedEmo} l="EMO burned" />
-          {frok && <><Stat n={g.record.screenshots} l="screenshots" /><Stat n={g.record.slaps} l="slaps" /><Stat n={g.record.squeezes} l="squeezes" /><Stat n={g.record.burns} l="burns" /></>}
-          {sahur && <Stat n={g.record.tungs} l="tung tung tungs" />}{thicc && <Stat n={g.record.bounces ?? 0} l="bounces" />}
-        </section>
-      </>) : (
-        <>
-          {every ? (<>
-            <section className="grid grid-cols-4 gap-2 sm:gap-3">
-              <Action icon="bowl" label="Feed all" onClick={() => act('feed')} disabled={busy || every.feed === 0} cost={every.mon.feed ? `${every.mon.feed} MON` : 'free'} active={d.busy === 'feed'} />
-              <Action icon="sponge" label="Wash all" onClick={() => act('wash')} disabled={busy || every.wash === 0} cost={every.mon.wash ? `${every.mon.wash} MON` : 'free'} active={d.busy === 'wash'} />
-              <Action icon="yarn" label="Play all" onClick={() => act('play')} disabled={busy || every.play === 0} cost={every.mon.play ? `${every.mon.play} MON` : 'free'} active={d.busy === 'play'} />
-              <Action icon="moon" label="Sleep all" onClick={() => act('sleep')} disabled={busy || every.sleep === 0} cost={every.mon.sleep ? `${every.mon.sleep} MON` : 'free'} active={d.busy === 'sleep'} />
-            </section>
-            <div className={`clean-row ${every.clean > 0 ? 'is-on' : ''}`} aria-hidden={every.clean === 0}>
-              <button onClick={() => act('clean')} disabled={busy || every.clean === 0} className="clean-btn">
-                <Icon name="scoop" size={26} /><span>{every.clean === 1 ? 'Clean up the poop' : `Clean up ${every.clean} poops`}</span><span className="cost">{every.mon.clean ? `${every.mon.clean} MON` : 'free'}</span>
-              </button>
-            </div>
-          </>) : (<>
-            <section className="grid grid-cols-4 gap-2 sm:gap-3">
-              <Action icon="bowl" label="Feed" onClick={() => act('feed')} disabled={busy || g.sleeping} active={d.busy === 'feed'} cost={cost} />
-              <Action icon="sponge" label="Wash" onClick={() => act('wash')} disabled={busy || g.sleeping} active={d.busy === 'wash'} cost={cost} />
-              <Action icon="yarn" label="Play" onClick={() => act('play')} disabled={busy || g.sleeping} active={d.busy === 'play'} cost={cost} />
-              {g.sleeping
-                ? <Action icon="sun" label="Wake" onClick={() => act('wake')} disabled={busy} free active={d.busy === 'wake'} />
-                : <Action icon="moon" label="Sleep" onClick={() => act('sleep')} disabled={busy || (live && g.stats.energy >= 100)} active={d.busy === 'sleep'} cost={cost} />}
-            </section>
-            <div className={`clean-row ${d.poop ? 'is-on' : ''}`} aria-hidden={!d.poop}>
-              <button onClick={() => act('clean')} disabled={busy || !d.poop} className="clean-btn">
-                <Icon name="scoop" size={26} /><span>Clean up the poop</span><span className="cost">{free ? 'free' : '1 MON'}</span>
-              </button>
-            </div>
-            {frok && (
-              <section className="grid grid-cols-4 gap-2 sm:gap-3 stunt-row" aria-label="Abuse">
-                <Action icon="camera" label="Screenshot" onClick={() => act('screenshot')} disabled={busy || g.sleeping} free active={d.busy === 'screenshot'} />
-                <Action icon="pow" label="Slap" onClick={() => act('slap')} disabled={busy || g.sleeping} free active={d.busy === 'slap'} />
-                <Action icon="clawjaw" label="Squeeze" onClick={() => act('squeeze')} disabled={busy || g.sleeping} free active={d.busy === 'squeeze'} wide />
-                <Action icon="fire" label="Burn" onClick={() => act('burn')} disabled={busy || g.sleeping} free active={d.busy === 'burn'} />
-              </section>
-            )}
-            {sahur && (
-              <section className="grid grid-cols-4 gap-2 sm:gap-3 stunt-row stunt-row-one" aria-label="His stunt">
-                <Action icon="tung" label="Tung tung tung" onClick={() => act('tung')} disabled={busy || g.sleeping} free active={d.busy === 'tung'} wide />
-              </section>
-            )}
-            {thicc && (
-              <section className="grid grid-cols-4 gap-2 sm:gap-3 stunt-row stunt-row-one" aria-label="His stunt">
-                <Action icon="sparkle" label="Butt bounce" onClick={() => act('bounce')} disabled={busy || g.sleeping} free active={d.busy === 'show'} wide />
-              </section>
-            )}
-            {kapparot && (
-              <section className="grid grid-cols-4 gap-2 sm:gap-3 stunt-row stunt-row-one" aria-label="Kapparot">
-                <Action icon="hen" label="Kapparot" onClick={kapparot} disabled={busy || g.sleeping} free active={d.busy === 'pet'} wide />
-              </section>
-            )}
-            {falcon && (
-              <section className="grid grid-cols-4 gap-2 sm:gap-3 stunt-row stunt-row-one" aria-label="The falcon">
-                <Action icon="falcon" label="Call the falcon" onClick={falcon} disabled={busy || g.sleeping} free active={d.busy === 'pet'} wide />
-              </section>
-            )}
-            {selfie && (
-              <section className="grid grid-cols-4 gap-2 sm:gap-3 stunt-row stunt-row-one" aria-label="The mirror selfie">
-                <Action icon="heart" label="Mirror selfie" onClick={selfie} disabled={busy || g.sleeping} free active={d.busy === 'pet'} wide />
-              </section>
-            )}
-          </>)}
-          {(onShare || onSend) && (
-            <div className="share-row">
-              {onShare && <button className="btn btn-sm btn-ghost" onClick={onShare}>{shareNote ?? `Share this ${PET}`}</button>}
-              {onSend && <button className="btn btn-sm btn-ghost" onClick={onSend}>Send this {PET}</button>}
-              {onSendItem && <button className="btn btn-sm btn-ghost" onClick={onSendItem}>Send an item</button>}
+          {pending && <p className={`pending-line ${locked ? '' : 'is-info'}`} aria-live="polite">{pending}</p>}
+          {stuck && (
+            <div className="stuck-line" role="alert">
+              <p>Your wallet hasn’t answered. Some wallets open without showing the request — bring it to the front and look, or give up and try again.</p>
+              <div className="stuck-actions">
+                {stuck.onOpenWallet && <button className="btn btn-sm btn-pink" onClick={stuck.onOpenWallet}>Open my wallet</button>}
+                <button className="btn btn-sm btn-ghost" onClick={stuck.onGiveUp}>Give up</button>
+              </div>
+              <p className="stuck-hint">If it keeps happening, open <b>emogotchi.emonad.lol</b> inside your wallet’s own browser instead — that path doesn’t use WalletConnect at all.</p>
             </div>
           )}
-          <section className="record" aria-label="Lifetime record">
-            <span className="record-title">On chain forever</span>
-            <Stat n={g.record.feeds} l="feeds" /><Stat n={g.record.washes} l="washes" /><Stat n={g.record.plays} l="plays" /><Stat n={g.record.naps} l="naps" />
-            <Stat n={g.record.cleanups} l="cleanups" /><Stat n={g.record.pets} l="pets" /><Stat n={g.record.deaths} l="deaths" /><Stat n={g.burnedEmo} l="EMO burned" />
-            {frok && <><Stat n={g.record.screenshots} l="screenshots" /><Stat n={g.record.slaps} l="slaps" /><Stat n={g.record.squeezes} l="squeezes" /><Stat n={g.record.burns} l="burns" /></>}
-            {sahur && <Stat n={g.record.tungs} l="tung tung tungs" />}{thicc && <Stat n={g.record.bounces ?? 0} l="bounces" />}
+          {/* A switch to fuller meters is not a care action. */}
+          <section key={petId} className={`room-meters ${dead ? 'meters-dead' : ''}`} aria-label="Current meters">
+            <Meter icon="bowl" label="Food" v={g.stats.food} />
+            <Meter icon="sponge" label="Clean" v={g.stats.clean} />
+            <Meter icon="yarn" label="Fun" v={g.stats.fun} />
+            <Meter icon="moon" label="Energy" v={g.stats.energy} />
           </section>
-          {!live && <p className="caption demo-clock">Demo clock: a day passes every {Math.round(DAY / TIME_SCALE / 60)} minutes, so you can watch a whole life. On chain, a day is a day.</p>}
-          {frok
-            ? <p className="caption">Everything you do to him is <span className="text-ink">free</span>, gas only, and every abuse is counted on his record forever. Naming him is <span className="text-ink">10 MON</span>, and 80% of it buys <span className="text-pink">EMO</span> and burns it. The first pet each day is +5 fun. Tap him.</p>
-            : sahur || thicc
-            ? <p className="caption">Everything you do to him is <span className="text-ink">free</span>, gas only, and every {sahur ? 'tung tung tung' : __THICCUMS__ ? 'butt bounce' : ''} is counted on his record forever. Naming him is <span className="text-ink">10 MON</span>, and 80% of it buys <span className="text-pink">EMO</span> and burns it. The first pet each day is +5 fun. Tap him.</p>
-            : free
-            ? <p className="caption">Everything you do to him is <span className="text-ink">free</span>, gas only. Naming him is <span className="text-ink">10 MON</span>, and 80% of it buys <span className="text-pink">EMO</span> and burns it. The first pet each day is +5 fun. Tap him.</p>
-            : <p className="caption">Every interaction costs <span className="text-ink">1 MON</span>. 80% of it buys <span className="text-pink">EMO</span> and burns it on the spot. Petting only costs gas, and the first pet each day is +5 fun. Tap the cat.</p>}
-        </>
+          {dead ? (
+            <section className="revive">
+              <div className="revive-text">
+                <b>{name || (character === 'cat' ? 'Your Emogotchi' : PETS[col].one)} is gone.</b>
+                <span>Your pet’s bowl stayed empty for a day. You can bring it back whenever you like.</span>
+              </div>
+              <button className="btn btn-pink btn-lg revive-btn" onClick={() => act('revive')} disabled={busy}>
+                <Icon name="flame" size={22} /> {free ? 'Revive · gas only' : `Revive · ${MON_TO_REVIVE.toLocaleString()} MON`}
+              </button>
+              <span className="revive-fine">Revival restores every meter to 60. Feed your pet when it returns. The death stays on its record.{!free && ' Gas is extra. Half the fee goes into the EMO buy and burn queue.'}</span>
+            </section>
+          ) : (
+            <>
+              {every ? (<>
+                <section className="room-actions" aria-label="Care">
+                  <Action icon="bowl" label="Feed all" onClick={() => act('feed')} disabled={busy || every.feed === 0} cost={every.mon.feed ? `${every.mon.feed} MON` : 'gas only'} active={d.busy === 'feed'} />
+                  <Action icon="sponge" label="Wash all" onClick={() => act('wash')} disabled={busy || every.wash === 0} cost={every.mon.wash ? `${every.mon.wash} MON` : 'gas only'} active={d.busy === 'wash'} />
+                  <Action icon="yarn" label="Play all" onClick={() => act('play')} disabled={busy || every.play === 0} cost={every.mon.play ? `${every.mon.play} MON` : 'gas only'} active={d.busy === 'play'} />
+                  <Action icon="moon" label="Sleep all" onClick={() => act('sleep')} disabled={busy || every.sleep === 0} cost={every.mon.sleep ? `${every.mon.sleep} MON` : 'gas only'} active={d.busy === 'sleep'} />
+                </section>
+                <div className={`clean-row ${every.clean > 0 ? 'is-on' : ''}`} aria-hidden={every.clean === 0}>
+                  <button onClick={() => act('clean')} disabled={busy || every.clean === 0} className="clean-btn">
+                    <Icon name="scoop" size={26} /><span>{every.clean === 1 ? 'Clean up the poop' : `Clean up ${every.clean} poops`}</span><span className="cost">{every.mon.clean ? `${every.mon.clean} MON` : 'gas only'}</span>
+                  </button>
+                </div>
+              </>) : (<>
+                <section className="room-actions" aria-label="Care">
+                  <Action icon="bowl" label="Feed" onClick={() => act('feed')} disabled={busy || g.sleeping} active={d.busy === 'feed'} cost={cost} />
+                  <Action icon="sponge" label="Wash" onClick={() => act('wash')} disabled={busy || g.sleeping} active={d.busy === 'wash'} cost={cost} />
+                  <Action icon="yarn" label="Play" onClick={() => act('play')} disabled={busy || g.sleeping} active={d.busy === 'play'} cost={cost} />
+                  {g.sleeping
+                    ? <Action icon="sun" label="Wake" onClick={() => act('wake')} disabled={busy} free active={d.busy === 'wake'} />
+                    : <Action icon="moon" label="Sleep" onClick={() => act('sleep')} disabled={busy || (live && g.stats.energy >= 100)} active={d.busy === 'sleep'} cost={cost} />}
+                </section>
+                <div className={`clean-row ${d.poop ? 'is-on' : ''}`} aria-hidden={!d.poop}>
+                  <button onClick={() => act('clean')} disabled={busy || !d.poop} className="clean-btn">
+                    <Icon name="scoop" size={26} /><span>Clean up the poop</span><span className="cost">{free ? 'gas only' : '1 MON'}</span>
+                  </button>
+                </div>
+                {frok && (
+                  <section className="grid grid-cols-4 gap-2 sm:gap-3 stunt-row" aria-label="Abuse">
+                    <Action icon="camera" label="Screenshot" onClick={() => act('screenshot')} disabled={busy || g.sleeping} free active={d.busy === 'screenshot'} />
+                    <Action icon="pow" label="Slap" onClick={() => act('slap')} disabled={busy || g.sleeping} free active={d.busy === 'slap'} />
+                    <Action icon="clawjaw" label="Squeeze" onClick={() => act('squeeze')} disabled={busy || g.sleeping} free active={d.busy === 'squeeze'} wide />
+                    <Action icon="fire" label="Burn" onClick={() => act('burn')} disabled={busy || g.sleeping} free active={d.busy === 'burn'} />
+                  </section>
+                )}
+                {sahur && (
+                  <section className="grid grid-cols-4 gap-2 sm:gap-3 stunt-row stunt-row-one" aria-label="His stunt">
+                    <Action icon="tung" label="Tung tung tung" onClick={() => act('tung')} disabled={busy || g.sleeping} free active={d.busy === 'tung'} wide />
+                  </section>
+                )}
+                {thicc && (
+                  <section className="grid grid-cols-4 gap-2 sm:gap-3 stunt-row stunt-row-one" aria-label="His stunt">
+                    <Action icon="sparkle" label="Butt bounce" onClick={() => act('bounce')} disabled={busy || g.sleeping} free active={d.busy === 'show'} wide />
+                  </section>
+                )}
+                {kapparot && (
+                  <section className="grid grid-cols-4 gap-2 sm:gap-3 stunt-row stunt-row-one" aria-label="Kapparot">
+                    <Action icon="hen" label="Kapparot" onClick={kapparot} disabled={busy || g.sleeping} free active={d.busy === 'pet'} wide />
+                  </section>
+                )}
+                {falcon && (
+                  <section className="grid grid-cols-4 gap-2 sm:gap-3 stunt-row stunt-row-one" aria-label="The falcon">
+                    <Action icon="falcon" label="Call the falcon" onClick={falcon} disabled={busy || g.sleeping} free active={d.busy === 'pet'} wide />
+                  </section>
+                )}
+                {selfie && (
+                  <section className="grid grid-cols-4 gap-2 sm:gap-3 stunt-row stunt-row-one" aria-label="The mirror selfie">
+                    <Action icon="heart" label="Mirror selfie" onClick={selfie} disabled={busy || g.sleeping} free active={d.busy === 'pet'} wide />
+                  </section>
+                )}
+              </>)}
+              {(onShare || onSend) && (
+                <div className="share-row">
+                  {onShare && <button className="btn btn-sm btn-ghost" onClick={onShare}>{shareNote ?? `Share this ${PET}`}</button>}
+                  {onSend && <button className="btn btn-sm btn-ghost" onClick={onSend}>Send this {PET}</button>}
+                  {onSendItem && <button className="btn btn-sm btn-ghost" onClick={onSendItem}>Send an item</button>}
+                </div>
+              )}
+              <p className="room-hint">
+                {!live ? `A day lasts ${Math.round(DAY / TIME_SCALE / 60)} minutes in the demo.`
+                  : g.sleeping && !every ? 'Wake your pet to feed, wash or play.'
+                  : every || !free ? 'Network gas is added to MON prices.' : 'Petting and care cost only network gas.'}
+              </p>
+            </>
+          )}
+        </div>
+      </div>
+      <section className="record" aria-label="Lifetime record">
+        <div className="record-heading">
+          <span className="record-title">{live ? 'On chain forever' : 'Demo record'}</span>
+          {!dead && character === 'cat' && g.record.deaths === 0 && <span className="record-pristine"><Icon name="heart" size={14} /> Never died</span>}
+        </div>
+        <div className="record-values">
+          <Stat n={g.record.feeds} l="feeds" /><Stat n={g.record.washes} l="washes" /><Stat n={g.record.plays} l="plays" /><Stat n={g.record.naps} l="naps" />
+          <Stat n={g.record.cleanups} l="cleanups" /><Stat n={g.record.pets} l="pets" /><Stat n={g.record.deaths} l="deaths" /><Stat n={g.record.revives} l="revivals" />
+          {frok && <><Stat n={g.record.screenshots} l="screenshots" /><Stat n={g.record.slaps} l="slaps" /><Stat n={g.record.squeezes} l="squeezes" /><Stat n={g.record.burns} l="burns" /></>}
+          {sahur && <Stat n={g.record.tungs} l="tung tung tungs" />}{thicc && <Stat n={g.record.bounces ?? 0} l="bounces" />}
+        </div>
+      </section>
+      {!dead && (
+        <div className="room-notes">
+          <p>{every ? 'Care costs 1 MON per cat action. Other pets cost gas only.' : free
+            ? 'Care and revival cost only gas.'
+            : 'Each care action costs 1 MON plus gas.'}
+            {(!free || every) && ' Petting and waking cost gas only.'} The first pet each day gives +5 fun.</p>
+          <p>Naming costs {MON_TO_NAME} MON plus gas each time. The contract reserves 80% of naming and paid care fees to buy and burn EMO.</p>
+        </div>
       )}
     </main>
   );
@@ -365,14 +389,15 @@ function Stat({ n, l }: { n: number; l: string }) {
 
 function Meter({ icon, label, v }: { icon: PropName; label: string; v: number }) {
   const low = v < 35;
-  const segs = 5; const filled = Math.round((v / 100) * segs * 2) / 2;
+  const value = Math.round(v);
+  const segs = 5; const filled = (value / 100) * segs;
   const prev = useRef(v); const [bump, setBump] = useState(0);
   useEffect(() => { if (v - prev.current > 5) setBump((b) => b + 1); prev.current = v; }, [v]);
   useEffect(() => { if (!bump) return; const id = setTimeout(() => setBump(0), 900); return () => clearTimeout(id); }, [bump]);
   return (
-    <div className={`meter ${low ? 'is-low' : ''} ${bump ? 'is-bump' : ''}`}>
-      <div className="meter-head"><Icon name={icon} size={20} /><span className="meter-label">{label}</span></div>
-      <div className="meter-segs" role="meter" aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
+    <div data-prop={icon} className={`meter ${low ? 'is-low' : ''} ${bump ? 'is-bump' : ''}`}>
+      <div className="meter-head" aria-hidden="true"><span className="meter-label">{label}</span><b className="tnum">{low && <Icon name={icon} size={16} />}{value}</b></div>
+      <div className="meter-segs" role="meter" aria-valuenow={value} aria-valuetext={low ? `${value} out of 100, low` : undefined} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
         {Array.from({ length: segs }, (_, i) => { const f = Math.max(0, Math.min(1, filled - i)); return <span key={i} className="seg"><span className="seg-fill" style={{ width: `${f * 100}%` }} /></span>; })}
       </div>
     </div>
@@ -381,10 +406,10 @@ function Meter({ icon, label, v }: { icon: PropName; label: string; v: number })
 
 function Action({ icon, label, onClick, disabled, free, active, cost, wide }: { icon: PropName; label: string; onClick: () => void; disabled?: boolean; free?: boolean; active?: boolean; cost?: string; wide?: boolean }) {
   return (
-    <button onClick={onClick} disabled={disabled} className={`action ${active ? 'is-active' : ''}`}>
+    <button onClick={onClick} disabled={disabled} data-prop={icon} aria-busy={!!active} className={`action ${active ? 'is-active' : ''}`}>
       <span className="action-disc"><Icon name={icon} size={34} className={wide ? 'is-wide' : ''} /></span>
       <span className="action-label">{label}</span>
-      <span className="cost">{free ? 'free' : cost ?? '1 MON'}</span>
+      <span className="cost">{free ? 'gas only' : cost ?? '1 MON'}</span>
     </button>
   );
 }

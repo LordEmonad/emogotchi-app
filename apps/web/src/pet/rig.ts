@@ -599,6 +599,16 @@ export class PetRig {
     return (es ?? []).map((e) => (e instanceof HTMLElement && e.hasAttribute('data-layer') ? this.onSlot(e, kf, opts) : e.animate(this.proxied(e, kf), opts)));
   }
 
+  /** A fresh room starts partway through the idle cycle. Keep both eyes and
+   * all clothing on the same clock, even when several pets share a page. */
+  varyRoomIdle(rate: number) {
+    const phase = Math.random() * 2800;
+    for (const a of this.idle) {
+      a.currentTime = phase;
+      a.playbackRate = rate;
+    }
+  }
+
   // ---- idle: runs forever ----
   private startIdle() {
     if (reduceMotion()) return;
@@ -692,7 +702,7 @@ export class PetRig {
     if (!openNow) { swap(ms); return; }
     // the eye is open with its lid showing: close the lid, swap behind it, lift it
     for (const l of lids) l.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(19px)', offset: 0.42 }, { transform: 'translateY(19px)', offset: 0.55 }, { transform: 'translateY(-1px)', offset: 0.9 }, { transform: 'translateY(0)' }], { duration: 260, easing: 'ease-in-out', ...ADD });
-    setTimeout(() => swap(0), 115);
+    setTimeout(() => { if (!this.destroyed && this.eyesNow === which) swap(0); }, 115);
   }
   /** Change the face. Eye swaps hide behind a blink, mouths crossfade. */
   face(eyes?: Eyes, mouth?: Mouth, ms = 180) {
@@ -1191,6 +1201,18 @@ export class PetRig {
       H(this.el.tail, [{ transform: 'none' }, { transform: 'rotate(-14deg)' }]);
     }, 520);
   }
+  /** Keep the closed eyes, slow breathing and Zs running through a sleepy tap. */
+  sleepyNuzzle(side: Dir) {
+    const dir = this.w(side);
+    return this.shot(1500, (A) => {
+      for (const h of this.heads) A(h, [
+        { transform: 'none' }, { transform: `rotate(${dir * 3}deg)`, offset: .38 },
+        { transform: `rotate(${dir * 2}deg)`, offset: .67 }, { transform: 'none' },
+      ]);
+      A(dir === 1 ? this.el.earR : this.el.earL, K.earWiggle);
+    });
+  }
+
   /** Lean into a stroke from side `dir`. */
   nuzzle(dir: Dir) {
     dir = this.w(dir);
@@ -1230,6 +1252,14 @@ export class PetRig {
       },
     };
   }
+  /** The tip of Sahur's tall hat is already close to the ceiling. On
+   * short steps lift his feet without stretching the log up through it. */
+  private stepFrames(frames: Keyframe[]) {
+    if (this.character !== 'sahur' || !this.costumes.has('witch')) return frames;
+    return frames.map(f => f.offset === .28 || f.offset === .78 || f.offset === .42
+      ? { ...f, transform: 'translateY(-7px) scaleY(.965)' } : f);
+  }
+
   /** The walk cycle: a bouncy front-facing shuffle leaning into `dir`. `cadence` is ms per hop. */
   walk(dir: Dir, cadence = 380): LoopHandle {
     dir = this.w(dir);
@@ -1267,7 +1297,7 @@ export class PetRig {
     const leadL = dir < 0;   // walking left, the left leg leads
     const handle = this.loop((L, M) => {
       const o: Opts = { duration: dur, easing: 'linear' };
-      L(this.el.figure, K.hop2, o); L(this.el.figure, rock, o); L(this.el.shadow, K.shadowHop, o);
+      L(this.el.figure, this.stepFrames(K.hop2), o); L(this.el.figure, rock, o); L(this.el.shadow, K.shadowHop, o);
       const arms = this.own?.walkArms?.(dir);
       if (arms) { for (const [id, kf] of Object.entries(arms)) L(this.el[id] ?? this.root.querySelector('#' + id), kf, o); }
       else { L(this.el.legL, sahur ? batArm : leg(1), o); L(this.el.legR, leg(-1), o); }
@@ -1358,7 +1388,7 @@ export class PetRig {
   hop() {
     this.snd('hop'); this.snd('step', { delay: 0.3 });
     return this.shot(420, (A) => {
-      A(this.el.figure, K.hopSmall); A(this.el.shadow, [{ transform: 'scaleX(1)', offset: 0 }, { transform: 'scaleX(0.85)', offset: 0.42 }, { transform: 'scaleX(1)', offset: 1 }]);
+      A(this.el.figure, this.stepFrames(K.hopSmall)); A(this.el.shadow, [{ transform: 'scaleX(1)', offset: 0 }, { transform: 'scaleX(0.85)', offset: 0.42 }, { transform: 'scaleX(1)', offset: 1 }]);
       for (const h of this.heads) A(h, [{ transform: 'none', offset: 0 }, { transform: 'translateY(2px)', offset: 0.12 }, { transform: 'translateY(-2px)', offset: 0.5 }, { transform: 'translateY(2px)', offset: 0.78 }, { transform: 'none', offset: 1 }]);
       A(this.el.pendant, K.pendantSwing);
     });

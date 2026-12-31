@@ -7,7 +7,9 @@
  * The copy is the operator's to approve: plain and accurate, no em dashes, nothing that says more than 80% burns.
  */
 import { useEffect, useRef, useState } from 'react';
-import type { Address, ItemView } from '@emo-pets/chain';
+import type { Address } from '@emo-pets/chain';
+import { useCatalogue } from './useCatalogue';
+import { ReadIssue } from './ReadIssue';
 import { Header } from './Header';
 import { SiteFooter } from './SiteFooter';
 import { ConnectModal } from './ConnectModal';
@@ -46,14 +48,7 @@ export function JewishPack() {
   const connected = wallet.status === 'connected' && !!wallet.address;
   // live once the shop holds all five at their ids under their names: read from the contract, so the page turns from
   // "Coming soon" to "Get it in the shop" by itself the moment the create script has run
-  const [catalogue, setCatalogue] = useState<ItemView[] | null>(null);
-  const loadCatalogue = () => { void chainClient?.items().then(setCatalogue).catch(() => {}); };
-  useEffect(() => {
-    if (!chainClient || !chainCfg?.items) return;
-    loadCatalogue();
-    const id = setInterval(loadCatalogue, 30_000);   // how many are left moves as people buy
-    return () => clearInterval(id);
-  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const { catalogue, loadCatalogue, failed, pendingLabel } = useCatalogue();
   const live = packCreated(new Map((catalogue ?? []).map((it) => [it.id, it.name])));
   const onChain = (id: number) => catalogue?.find((it) => it.id === id) ?? null;
   useEffect(() => { chainClient?.setSigner(connected && wallet.address ? { provider: getProvider() as never, address: wallet.address as Address } : null); }, [connected, wallet.address]);
@@ -124,7 +119,7 @@ export function JewishPack() {
     else setTimeout(swing, 450);
   };
 
-  const status = live ? 'Live' : 'Coming soon';
+  const status = live ? 'Live' : pendingLabel;
 
   return (
     <div className="page">
@@ -135,8 +130,9 @@ export function JewishPack() {
         {/* ---- hero ---- */}
         <section className="pack-hero">
           <div className="pack-hero-copy">
-            <span className="pack-eyebrow">New pack <b>{status}</b></span>
+            <span className="pack-eyebrow">Pack status <b>{status}</b></span>
             <h1>The Jewish pack</h1>
+            {failed && <ReadIssue retry={loadCatalogue}>Couldn’t check pack availability.</ReadIssue>}
             <p className="pack-lead">Five items for every pet: a kippah with payot, a Star of David, the Western Wall, a dreidel and the kapparot hen. Each one is drawn into your pet and plays out in its room.</p>
             <div className="pack-facts">
               <div className="pack-fact"><strong>36 MON</strong><span>each · double chai</span></div>
@@ -213,7 +209,7 @@ export function JewishPack() {
                         <div><dt>{item ? 'Left' : 'Supply'}</dt><dd className="tnum">{item ? `${left!.toLocaleString()} of ${item.maxSupply.toLocaleString()}` : it.supply.toLocaleString()}</dd></div>
                       </dl>
                       <div className="pack-card-actions">
-                        {!item ? <button className="btn btn-sm btn-pink" disabled>Coming soon</button>
+                        {!item ? <button className="btn btn-sm btn-pink" disabled>{pendingLabel}</button>
                           : soldOut ? <button className="btn btn-sm btn-pink" disabled>Sold out</button>
                           : <button className="btn btn-sm btn-pink" disabled={buying !== null} onClick={() => void buy(it)}>
                               {buying === it.id ? 'Confirm in your wallet…' : connected ? `Buy · ${priceLabel(item.price)}` : 'Connect to buy'}
@@ -318,7 +314,7 @@ export function JewishPack() {
           <details><summary>Which pets can wear them?</summary><p>Every pet: Emogotchi cats, inversebrahs and Tung Tung Tung Sahurs, and any pet that comes later. One copy dresses every pet in your wallet.</p></details>
           <details><summary>Do they go with my other items?</summary><p>The kippah and the Star of David go with any outfit. The Western Wall is a room, so it replaces your pet’s other room while it is on. The dreidel and the hen change what Play and Pet do.</p></details>
           <details><summary>Where does the MON go?</summary><p>Paid items feed the same fire as everything else: 80% buys EMO and burns it.</p></details>
-          <details><summary>When can I get them?</summary><p>{live ? 'Now, in the shop.' : 'Soon. They will appear here and in the shop the moment they exist on chain.'}</p></details>
+          <details><summary>When can I get them?</summary><p>{live ? 'Now, in the shop.' : pendingLabel}</p></details>
         </section>
       </main>
       <SiteFooter />

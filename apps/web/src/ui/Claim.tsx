@@ -4,8 +4,10 @@
  * connect and find out. The cat on stage runs the whole animation tour on a loop.
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { Address, DropView } from '@emo-pets/chain';
+import type { Address } from '@emo-pets/chain';
 import { getAddress, isAddress, keccak256, toBytes } from 'viem';
+import { ReadIssue, useRead } from './ReadIssue';
+import { mintedPetId, transactionMessage } from './mintResult';
 import { Header } from './Header';
 import { ConnectModal } from './ConnectModal';
 import { Icon } from './Icon';
@@ -34,7 +36,10 @@ async function lookupProof(address: string): Promise<Proof | null> {
   // served from the Worker.
   const key = keccak256(toBytes(address.toLowerCase()));
   const r = await fetch(`/claim/p/${key.slice(2, 5)}.json`, { cache: 'no-store' });
-  return r.ok ? ((await r.json()) as Record<string, Proof>)[key] ?? null : null;
+  if (!r.ok) throw new Error('Claim list unavailable');
+  const shard = await r.json();
+  if (!shard || typeof shard !== 'object' || Array.isArray(shard)) throw new Error('Invalid claim list');
+  return shard[key] ?? null;
 }
 
 type Check = { address: string; listed: boolean; claimed: boolean; cats: number };
@@ -58,8 +63,8 @@ function WalletChecker({ left }: { left: number }) {
       const [proof, view, cats] = await Promise.all([lookupProof(address), chainClient.drop(address), chainClient.catsOf(address)]);
       if (id !== run.current) return;
       setResult({ address, listed: proof !== null, claimed: view.hasClaimed, cats: cats.length });
-    } catch (e) {
-      if (id === run.current) setError((e as Error).message || 'Could not check that wallet.');
+    } catch {
+      if (id === run.current) setError('Couldn’t check this wallet. Try again in a moment.');
     } finally {
       if (id === run.current) setBusy(false);
     }
@@ -80,7 +85,7 @@ function WalletChecker({ left }: { left: number }) {
     <form className="claim-check" onSubmit={(e) => { e.preventDefault(); void check(); }}>
       <label htmlFor="claim-check-addr">Check any wallet</label>
       <div className="claim-check-row">
-        <input id="claim-check-addr" value={input} onChange={(e) => { setInput(e.target.value); setError(null); }} placeholder="0x…" spellCheck={false} autoComplete="off" inputMode="text" aria-label="Wallet address to check" />
+        <input id="claim-check-addr" value={input} onChange={(e) => { run.current++; setBusy(false); setResult(null); setInput(e.target.value); setError(null); }} placeholder="0x…" spellCheck={false} autoComplete="off" inputMode="text" aria-label="Wallet address to check" />
         <button type="submit" className="btn btn-ghost" disabled={busy}>{busy ? 'Checking…' : 'Check'}</button>
       </div>
       {result && !busy && <p className="claim-check-result" data-tone={verdict(result).tone} aria-live="polite">{verdict(result).text}</p>}
@@ -100,69 +105,65 @@ export const fmtLeft = (s: number) => {
  */
 export function useClaim(wallet: WalletState, connected: boolean, wrongChain: boolean) {
   const drop = chainCfg?.drop ?? null;
-  const [view, setView] = useState<DropView | null>(null);
-  const [proof, setProof] = useState<Proof | null | undefined>(undefined); // undefined = not looked up yet
-  const [status, setStatus] = useState<Status>(drop ? 'loading' : 'off');
+  const address = connected ? wallet.address as Address : undefined;
+  const readWindow = useCallback(() => chainClient!.drop(address), [address]);
+  const readList = useCallback(async () => ({ proof: await lookupProof(address!) }), [address]);
+  const windowRead = useRead(drop && chainClient ? readWindow : null, 15_000);
+  const listRead = useRead(drop && address ? readList : null);
+  const view = windowRead.data;
+  const proof = listRead.data?.proof;
+  const retry = () => {
+    if (windowRead.failed) windowRead.retry();
+    if (listRead.failed) listRead.retry();
+  };
+  const [transaction, setTransaction] = useState<'sending' | 'done' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [catId, setCatId] = useState<number | null>(null);
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
 
-  // ---- the window, refreshed every 15 s
-  useEffect(() => {
-    if (!drop || !chainClient) return;
-    let alive = true;
-    const client = chainClient;
-    const tick = async () => { try { const v = await client.drop(connected ? (wallet.address as Address) : undefined); if (alive) setView(v); } catch (e) { if (alive) setError((e as Error).message); } };
-    void tick();
-    const id = setInterval(() => void tick(), 15000);
-    return () => { alive = false; clearInterval(id); };
-  }, [drop, connected, wallet.address]);
   useEffect(() => { const id = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000); return () => clearInterval(id); }, []);
-
-  // ---- this wallet's proof: one static shard, keyed by the first byte of the address
+  const account = useRef(address);
   useEffect(() => {
-    if (!connected || !wallet.address) { setProof(undefined); return; }
-    let alive = true;
-    setProof(undefined);
-    void lookupProof(wallet.address)
-      .then((p) => { if (alive) setProof(p); })
-      .catch(() => { if (alive) setProof(null); });
-    return () => { alive = false; };
-  }, [connected, wallet.address]);
+    account.current = address;
+    setTransaction(null); setCatId(null); setError(null);
+  }, [address]);
 
-  // ---- what to show
-  useEffect(() => {
-    if (!drop) return setStatus('off');
-    if (status === 'sending' || status === 'done') return;
-    if (!view) return setStatus('loading');
-    if (view.sealed) return setStatus('sealed');
-    if (view.root === ZERO_ROOT) return setStatus('off'); // no window announced yet
-    if (now < view.start) return setStatus('soon');
-    if (now >= view.end) return setStatus('closed');
-    if (!connected) return setStatus('connect');
-    if (view.hasClaimed) return setStatus('claimed');
-    if (proof === undefined) return setStatus('checking');
-    if (proof === null) return setStatus('not-listed');
-    if (view.left <= 0) return setStatus('gone');
-    setStatus('open');
-  }, [drop, view, now, connected, proof, status]);
+  const statusOf = (): Status => {
+    if (!drop) return 'off';
+    if (transaction) return transaction;
+    if (windowRead.failed) return 'error';
+    if (!view) return 'loading';
+    if (view.sealed) return 'sealed';
+    if (view.root === ZERO_ROOT) return 'off';
+    if (now < view.start) return 'soon';
+    if (now >= view.end) return 'closed';
+    if (view.hasClaimed) return 'claimed';
+    if (view.left <= 0) return 'gone';
+    if (!address) return 'connect';
+    if (listRead.failed) return 'error';
+    if (proof === undefined) return 'checking';
+    return proof === null ? 'not-listed' : 'open';
+  };
+  const status = statusOf();
 
   const claim = async () => {
-    if (!chainClient || !proof || !wallet.address) return;
-    setStatus('sending'); setError(null);
+    if (!chainClient || !proof || !address || status !== 'open') return;
+    setTransaction('sending'); setError(null);
     try {
       if (wrongChain && chainCfg) await ensureChain(chainCfg.chain.id, chainCfg.chain.name, chainCfg.rpcUrl, chainCfg.explorer);
-      await chainClient.claim(proof);
-      const t = await chainClient.totals();
-      setCatId(t.totalSupply);
-      setStatus('done');
+      const hash = await chainClient.claim(proof);
+      if (account.current !== address) return;
+      setTransaction('done');
+      const id = await mintedPetId(hash, 'cat', address);
+      if (account.current === address) setCatId(id);
     } catch (e) {
-      setError((e as Error).message);
-      setStatus('open');
+      if (account.current !== address) return;
+      setError(transactionMessage(e));
+      setTransaction(null);
     }
   };
 
-  return { drop, view, status, error, catId, now, claim };
+  return { drop, view, status, error, catId, now, claim, retry };
 }
 export type ClaimState = ReturnType<typeof useClaim>;
 
@@ -220,7 +221,7 @@ export function Claim() {
   const doDisconnect = () => { disconnect(); setWallet(EMPTY_WALLET); void revokeInjected(); };
   useEffect(() => { chainClient?.setSigner(connected && wallet.address ? { provider: getProvider() as never, address: wallet.address as Address } : null); }, [connected, wallet.address]);
 
-  const { view, status, error, catId, now, claim } = useClaim(wallet, connected, wrongChain);
+  const { view, status, error, catId, now, claim, retry } = useClaim(wallet, connected, wrongChain);
   // a claimed cat just purrs
   useEffect(() => { if (status === 'claimed' || status === 'done') setCelebrating(true); }, [status]);
 
@@ -238,8 +239,9 @@ export function Claim() {
           <div className="hero-copy">
             <p className="eyebrow"><Icon name="heart" size={14} /> The claim</p>
             <h1>Is your wallet<br /><span className="grad">on the list?</span></h1>
-            <p className="lede">Emogotchi was airdropped to everyone who claimed the initial Monad airdrop, to Monad Card holders, and to EMO holders. The claim is open to several Monad communities.</p>
+            <p className="lede">Emogotchi was airdropped to everyone who claimed the initial Monad airdrop, to Monad Card holders, and to EMO holders. Some community wallets can claim one cat. Each care action costs 1 MON plus gas.</p>
             <div className="claim-card" data-status={status}>
+              {status === 'error' && <ReadIssue retry={retry}>Couldn’t check the claim list.</ReadIssue>}
               {status === 'off' && <><h2>Not open yet</h2></>}
               {status === 'loading' && <><h2>Checking…</h2></>}
               {status === 'soon' && <><h2>Opens in {fmtLeft(until)}</h2></>}
@@ -258,7 +260,7 @@ export function Claim() {
                 <a className="btn btn-pink btn-lg" href="/">Go look after it →</a>
               </>}
               {status === 'gone' && <><h2>All claimed</h2></>}
-              {status === 'closed' && <><h2>Closed</h2><p>Every Emogotchi left over has been burned forever.</p></>}
+              {status === 'closed' && <><h2>Closed</h2><p>The claim window has ended.</p></>}
               {status === 'sealed' && <><h2>Supply is final</h2></>}
               {(status === 'open' || status === 'sending') && <>
                 <h2>You are on the list</h2>
@@ -268,7 +270,7 @@ export function Claim() {
               </>}
               {status === 'done' && <>
                 <h2>It is yours</h2>
-                <p>Emogotchi #{catId} is in your wallet.</p>
+                <p>Your Emogotchi{catId ? ' #' + catId : ''} is in your wallet.</p>
                 <a className="btn btn-pink btn-lg" href="/">Go look after it →</a>
               </>}
               {error && <p className="claim-err">{error}</p>}
@@ -281,7 +283,7 @@ export function Claim() {
         </section>
         <section className="claim-rules" aria-label="The rules">
           <span><Icon name="heart" size={20} /> One per wallet</span>
-          <span><Icon name="flame" size={20} /> Open until they run out. Every Emogotchi left over is burned forever</span>
+          <span><Icon name="flame" size={20} /> Optional revival costs 1,000 MON plus gas</span>
         </section>
       </main>
       <SiteFooter />

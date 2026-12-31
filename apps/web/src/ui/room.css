@@ -1,0 +1,118 @@
+/* The stage and controls share a row when there is space for both. Keep the game's
+   canvas at its native aspect ratio. The stage measures its own width. */
+body:has(.page.view-pet), body:has(.page.view-dead) {
+  background: radial-gradient(ellipse 78% 550px at 38% 160px, #28112d 0%, #100810 57%, transparent 100%), #030204;
+}
+.room-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: center; }
+.view-loading .nopet { width: min(664px, 100%); margin-inline: auto; }
+.view-loading .nopet .empty-room { aspect-ratio: auto; min-height: clamp(345px, 60vw, 500px); padding-block: 24px; }
+.room-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.petview .shell { min-width: 0; background: linear-gradient(150deg, #96547c, #593768 35%, #35223f 72%, #5d3965); }
+.petview .room-demo { border: 1px solid #ffffff1a; }
+.petview .toast { max-width: 94%; overflow-wrap: anywhere; text-align: center; line-height: 1.35; }
+.petview .pending-line { font-size: 14px; margin: 0; padding: 10px; border-radius: 14px; background: #49244988; color: #fce7fd; opacity: 1; overflow-wrap: anywhere; }
+.petview .revive-text { overflow-wrap: anywhere; }
+.petview .clean-row:not(.is-on) { margin-top: -12px; }
+.petview .clean-row:not(.is-on) .clean-btn { padding-block: 0; border-width: 0; }
+.petview .share-row { margin: 6px 0 0; }
+
+/* Name, clock, mood and wallet. Leave the items menu anchored to the nameplate. */
+.nameplate { display: grid; grid-template-columns: minmax(0,1fr); gap: 7px; margin-bottom: 4px; }
+.room-meta, .room-identity { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.room-meta { font-size: 13px; font-weight: 600; color: #dfcce6; }
+.room-meta .name-mood { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 20px; background: #d18aff17; }
+.room-meta .name-mood::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.room-meta .name-owner { color: #d8badf; overflow-wrap: anywhere; }
+.room-meta :is(.items-dd, .outfit-link) { margin-left: auto; }
+.room-identity { justify-content: space-between; }
+.room-identity h1 { font-size: clamp(24px, 6vw, 36px); line-height: 1.12; letter-spacing: -.045em; font-weight: 700; overflow-wrap: anywhere; }
+.room-identity h1 small { color: #bca1c9; font-size: .57em; font-weight: 500; letter-spacing: -.02em; white-space: nowrap; }
+.name-btn, .name-cancel, .name-ok {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: #ffdeee;
+  background: #3d223f99; border: 1px solid #d797cb47; border-radius: 999px; padding: 6px 10px;
+  font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.name-btn:hover, .name-cancel:hover { background: #562951; border-color: #ee98bd; }
+.name-btn svg { color: #fc8fb6; }
+.name-cost { padding-left: 6px; border-left: 1px solid #fad8f03d; color: #eccfe4; font-size: 12px; }
+.name-edit { display: grid; grid-template-columns: minmax(0,1fr) auto 40px; gap: 6px; }
+.name-input { width: 100%; min-width: 0; height: 40px; border: 1px solid #c693c6; background: #150e1b; border-radius: 13px; padding-inline: 10px; font-size: 16px; }
+.name-input[aria-invalid=true] { border-color: #ff6194; }
+.name-edit small { grid-column: 1/-1; color: #ff97b6; font-size: 13px; }
+.name-ok { background: linear-gradient(#ec5485, #b42c61); color: white; }
+.name-ok:disabled { opacity: .5; cursor: default; }
+
+/* Each meter shares its color and column with its action. */
+.petview [data-prop=bowl] { --tone: #ffbc72; }
+.petview [data-prop=sponge] { --tone: #77e1d9; }
+.petview [data-prop=yarn] { --tone: #ff80ad; }
+.petview [data-prop=moon], .petview [data-prop=sun] { --tone: #bca0ff; }
+.room-meters, .room-actions { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: clamp(7px, 2vw, 12px); }
+.room-meters .meter { padding: 0 3px; gap: 7px; border: 0; border-radius: 8px; box-shadow: none; background: transparent; }
+.room-meters .meter-head { flex-direction: column; gap: 0; line-height: 1.25; }
+.room-meters .meter-label { color: #d9cbe0; letter-spacing: .04em; font-weight: 600; }
+.room-meters .meter-head b { font-size: 21px; letter-spacing: -.045em; color: var(--tone); }
+.room-meters .seg { height: 7px; background: #f8dafe20; border-radius: 2px; }
+.room-meters .seg-fill { background: var(--tone); box-shadow: none; border-radius: 2px; }
+.room-meters .meter.is-low { --tone: #ff7297; }
+.room-meters .is-low b { display: inline-flex; align-items: center; gap: 4px; }
+.room-actions .action {
+  padding-block: 12px 10px; gap: 4px; min-width: 0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tone) 20%, #24172a), #1d1423 97%);
+  border-color: color-mix(in srgb, var(--tone) 38%, #211724);
+  box-shadow: inset 0 1px #ffffff26, 0 4px #120d18, 0 5px color-mix(in srgb, var(--tone) 30%, #130a1a);
+}
+.room-actions .action-disc {
+  background: radial-gradient(ellipse at 40% 16%, color-mix(in srgb, var(--tone) 83%, white), color-mix(in srgb, var(--tone) 65%, #321636) 68%, #200e2a);
+  box-shadow: inset 0 2px 1px #ffffff80, inset 0 -3px 2px #220b2d66, 0 3px 7px #0f081ea8;
+}
+.room-actions .action.is-active { border-color: var(--tone); box-shadow: 0 0 20px color-mix(in srgb, var(--tone) 25%, transparent); }
+.room-actions .action-label { font-size: 15px; }
+.petview .room-actions .cost { color: var(--tone); font-size: 12px; background: #0002; padding: 1px 5px; }
+.petview .stunt-row { margin-top: 8px; }
+.petview .stunt-row .action { border-radius: 17px; padding-block: 8px; gap: 3px; }
+.petview .stunt-row .action-disc { background: transparent; height: 36px; box-shadow: none; }
+.petview .stunt-row-one .action { flex-direction: row; justify-content: center; gap: 8px; }
+.room-hint { text-wrap: balance; margin: 4px 0 0; text-align: center; font-size: 13px; color: #cdbbd6; }
+.room-notes { font-size: 13px; line-height: 1.6; color: #bfaec8; text-align: center; margin: 0 auto; max-width: 106ch; text-wrap: balance; }
+
+/* One shared record for living pets and ghosts. */
+.record { padding: 16px; margin-top: 6px; background: linear-gradient(120deg,#241522b8,#160f1de6); border: 1px solid #e1beff26; border-radius: 22px; }
+.record-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.record .record-title { font-size: 12px; letter-spacing: .11em; color: #eac9ec; font-weight: 700; text-transform: uppercase; }
+.record-pristine { display: inline-flex; align-items: center; gap: 6px; color: #f5dca6; font-size: 13px; font-weight: 600; }
+.record-values { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px 0; }
+.record-stat { display: flex; flex-direction: column; align-items: center; line-height: 1.3; padding: 0 3px; overflow-wrap: anywhere; text-align: center; }
+.record-stat b { font-size: 20px; letter-spacing: -.04em; }
+.record .record-stat small { font-size: 12px; color: #c5b1cf; }
+.record-stat:nth-child(9):last-child { grid-column: 1/-1; flex-direction: row; justify-content: center; gap: 6px; }
+@media (max-width: 359px) {
+  .room-identity h1 { font-size: 21px; }
+  .room-actions .action-label { font-size: 13px; }
+  .petview .room-actions .cost { font-size: 11px; padding-inline: 2px; }
+  .record { padding-inline: 9px; }
+  .record .record-stat small { font-size: 11px; }
+}
+@media (min-width: 900px) {
+  body .page.view-pet, body .page.view-dead { max-width: 1152px; }
+  .room-layout { grid-template-columns: minmax(0,1.18fr) minmax(0,1fr); gap: clamp(26px,4vw,56px); margin: 16px 0 8px; }
+  .room-panel { gap: 16px; }
+  .room-panel .clean-row:not(.is-on) { margin-top: -16px; }
+  .room-meta { font-size: 14px; }
+  .room-identity h1 { font-size: clamp(29px,3vw,40px); }
+  .room-meters .meter-head { gap: 2px; }
+  .room-meters .meter-head b { font-size: 28px; }
+  .room-actions .action { padding: 16px 4px 12px; gap: 6px; }
+  .room-actions .action-disc { width: 62px; height: 62px; }
+  .room-actions .action-label { font-size: 16px; }
+  .record { padding: 18px 24px 22px; }
+  .record-heading { margin-bottom: 16px; }
+  .record-values { grid-template-columns: repeat(8,minmax(0,1fr)); }
+  .record-values:has(> :nth-child(12)) { grid-template-columns: repeat(6,minmax(0,1fr)); }
+  .record-values:has(> :nth-child(9):last-child) { grid-template-columns: repeat(9,minmax(0,1fr)); }
+  .record-stat:nth-child(9):last-child { grid-column: auto; flex-direction: column; gap: 0; }
+  .record-stat + .record-stat { border-left: 1px solid #ffffff14; }
+  .record-values:has(> :nth-child(12)) > :nth-child(7) { border-left: 0; }
+  .record-stat b { font-size: 23px; }
+  .record .record-stat small { font-size: 13px; }
+}

@@ -1,0 +1,80 @@
+/* The room and its portrait buttons form one handheld. The room keeps the Stage's own aspect ratio. */
+.view-landing::before, .view-adopt::before {
+  content: ""; position: absolute; inset: 0 0 auto; height: 960px; pointer-events: none;
+  background: radial-gradient(ellipse 56% 54% at 67% 25%, #30163399, transparent),
+              radial-gradient(ellipse 42% 54% at 20% 20%, #6515353b, transparent);
+}
+.view-landing > *, .view-adopt > * { position: relative; }
+.view-landing .hdr, .view-adopt .hdr { z-index: 30; }
+.home { gap: clamp(32px, 5vw, 60px); }
+.home-intro { display: grid; align-items: center; gap: 26px; padding-top: 5px; }
+.home-copy { display: grid; justify-items: start; gap: 18px; min-width: 0; }
+.home-kicker { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 700; letter-spacing: .11em; text-transform: uppercase; color: #e6bdea; }
+.home h1 { font-size: clamp(40px, 5.95vw, 76px); font-weight: 700; line-height: 1.02; letter-spacing: -.057em; }
+.home h1 span { background: linear-gradient(103deg, #ff88af, #fc639e 45%, #c99bf8); background-clip: text; color: transparent; }
+.home-lede { max-width: 41ch; font-size: clamp(16px, 1.55vw, 18px); line-height: 1.55; color: #d1c6d7; }
+.home-note { font-size: 14px; color: #c5b7cb; }
+.home-note button { color: #f2c7ed; cursor: pointer; font-weight: 600; }
+.home-note button:hover, .home-care a:hover, .home-terms a:hover, .home-links a:hover { color: white; text-decoration: underline; }
+.home-device {
+  min-width: 0; width: 100%; max-width: 530px; justify-self: center; padding: 12px 12px 15px;
+  background: linear-gradient(160deg,#58325e,#2b172f 42%,#1e1426 86%,#36223b);
+  border-radius: 36px; border: 1px solid #805778;
+  box-shadow: inset 0 2px 0 #ffd4ff40, inset 0 -5px 0 #130e1d, 0 24px 55px -24px #aa50ae55;
+}
+.home-screen { position: relative; border-radius: 24px; overflow: hidden; box-shadow: 0 0 0 2px #190d20, 0 3px 0 #d690ef4d; }
+.home-screen .stage { border-radius: inherit; }
+.home-caption { position: absolute; inset: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 15px 19px 40px; background: linear-gradient(180deg,#150823c4,transparent); font-size: 16px; pointer-events: none; }
+.home-caption > span { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #ead7f3; }
+.home-switch { display: flex; justify-content: center; align-items: center; gap: clamp(6px,1vw,14px); margin: 16px 4px 12px; }
+.home-switch button {
+  flex: 0 1 62px; min-width: 0; aspect-ratio: 1; cursor: pointer; padding: 2px; border: 2px solid #806087;
+  border-radius: 30%; background: #24152d; box-shadow: 0 3px 0 #130d18;
+}
+.home-switch button[aria-pressed=true] { background: #ff97c2; border-color: #ff97c2; box-shadow: 0 3px 0 #ae406d, 0 0 20px #fc649c50; }
+.home-switch button:hover { border-color: #ffcae6; }
+.home-switch img { display: block; width: 100%; height: auto; border-radius: 25%; }
+.home-terms { display: flex; justify-content: space-between; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; font-size: 14px; font-weight: 600; color: #e0d4ed; }
+.home-terms a { display: flex; align-items: center; min-height: 40px; color: #ffa2c2; text-align: right; }
+.home-care { display: grid; gap: 24px; scroll-margin-top: 24px; }
+.home-care h2, .home .faq h2 { font-size: clamp(26px,3vw,34px); line-height: 1.15; font-weight: 700; letter-spacing: -.04em; }
+.home-routine { display: grid; gap: 24px; }
+.home-routine > div { display: flex; gap: 14px; align-items: flex-start; }
+.home-care h3 { font-weight: 700; font-size: 19px; margin-bottom: 5px; letter-spacing: -.02em; }
+.home-care p { font-size: 15px; color: #c9bfce; line-height: 1.55; }
+.home-care a { color: #ffabcd; text-decoration: underline; text-underline-offset: 3px; }
+.home-costs { display: grid; align-items: center; gap: 16px; padding: 20px; border: 1px solid #dcb8ef30; border-radius: 21px; background: #1c1321; }
+.home-costs table { width: 100%; font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; }
+.home-costs th:first-child { text-align: left; }
+.home-costs th, .home-costs td { padding: 8px 0; }
+.home-costs thead { color: #d3bdd9; font-size: 13px; }
+.home-costs tbody tr { border-top: 1px solid #fdf8ff24; }
+.home-links { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-around; gap: 12px; margin-top: -20px; }
+.home-links a { display: flex; align-items: center; gap: 8px; min-height: 44px; color: #e9d5ee; font-weight: 600; }
+.home .live-card h2 { font-weight: 700; }
+.home .faq summary { gap: 14px; }
+@media (min-width: 820px) {
+  .home-intro { grid-template-columns: minmax(0,1fr) minmax(0,1.04fr); gap: 4%; padding: 26px 0 6px; }
+  .home-routine { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  .home-costs { grid-template-columns: 1fr 1.2fr; gap: 8%; padding: 20px 28px; }
+}
+@media (max-width: 819px) {
+  .home-intro { width: min(100%,510px); justify-self: center; margin: auto; gap: 22px; }
+  .home-device { grid-row: 1; padding: 9px 9px 10px; border-radius: 26px; }
+  .home-screen { border-radius: 17px; }
+  .home-caption { padding: 10px 13px 22px; font-size: 14px; }
+  .home-caption > span { font-size: 12px; }
+  .home-switch { margin: 12px 1px 6px; gap: 2%; }
+  .home-switch button { padding: 1px; }
+  .home-terms { font-size: 13px; padding-inline: 6px; }
+  .home-copy { gap: 12px; }
+  .home h1 { font-size: clamp(39px, 11.7vw, 56px); }
+  .home .cta-row { flex-wrap: nowrap; width: 100%; }
+  .home .cta-row a { flex: 1; padding-inline: 6px; justify-content: center; }
+  .home-links { display: grid; grid-template-columns: auto auto; font-size: 14px; gap: 4px 12px; }
+  .home-costs { padding: 16px; }
+}
+@media (max-width: 360px) {
+  .home-terms, .home-costs thead { font-size: 11.5px; }
+  .home-links, .home-costs table { font-size: 12px; }
+}
